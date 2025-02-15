@@ -1,0 +1,86 @@
+---
+const timeRanges = [
+  { id: 'all', name: 'All Time' },
+  { id: '5min', name: 'Last 5 Minutes' },
+  { id: '15min', name: 'Last 15 Minutes' },
+  { id: '1hour', name: 'Last Hour' },
+  { id: '24hours', name: 'Last 24 Hours' }
+];
+---
+
+<div class="flex items-center gap-4 p-4 border-b border-base-content/10">
+  <span class="font-semibold">Time Range:</span>
+  <select id="time-range" class="select select-sm select-bordered">
+    {timeRanges.map(range => (
+      <option value={range.id}>{range.name}</option>
+    ))}
+  </select>
+
+  <div class="flex items-center gap-2">
+    <span class="font-semibold">Custom Range:</span>
+    <input
+      type="datetime-local"
+      id="time-from"
+      class="input input-sm input-bordered"
+    />
+    <span>to</span>
+    <input
+      type="datetime-local"
+      id="time-to"
+      class="input input-sm input-bordered"
+    />
+  </div>
+</div>
+
+<script>
+  import DebugService from '../../lib/DebugService';
+
+  const debug = DebugService.getInstance();
+  const timeRange = document.getElementById('time-range') as HTMLSelectElement;
+  const timeFrom = document.getElementById('time-from') as HTMLInputElement;
+  const timeTo = document.getElementById('time-to') as HTMLInputElement;
+
+  function updateTimeFilter() {
+    const range = timeRange.value;
+    let fromTime: Date | null = null;
+    let toTime: Date | null = null;
+
+    if (range === 'custom') {
+      fromTime = timeFrom.value ? new Date(timeFrom.value) : null;
+      toTime = timeTo.value ? new Date(timeTo.value) : null;
+    } else {
+      const now = new Date();
+      switch (range) {
+        case '5min':
+          fromTime = new Date(now.getTime() - 5 * 60 * 1000);
+          break;
+        case '15min':
+          fromTime = new Date(now.getTime() - 15 * 60 * 1000);
+          break;
+        case '1hour':
+          fromTime = new Date(now.getTime() - 60 * 60 * 1000);
+          break;
+        case '24hours':
+          fromTime = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+          break;
+      }
+      toTime = now;
+    }
+
+    debug.setTimeRange(fromTime, toTime);
+  }
+
+  timeRange.addEventListener('change', updateTimeFilter);
+  timeFrom.addEventListener('change', () => {
+    timeRange.value = 'custom';
+    updateTimeFilter();
+  });
+  timeTo.addEventListener('change', () => {
+    timeRange.value = 'custom';
+    updateTimeFilter();
+  });
+
+  // Initialize with current time
+  timeTo.value = new Date().toISOString().slice(0, 16);
+  timeFrom.value = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 16);
+</script>

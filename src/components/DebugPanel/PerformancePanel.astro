@@ -1,0 +1,192 @@
+---
+import DebugService from '../../lib/DebugService';
+const debug = DebugService.getInstance();
+---
+
+<div class="h-full flex flex-col p-4 space-y-4">
+  <div class="stats shadow">
+    <div class="stat">
+      <div class="stat-title">API Calls</div>
+      <div class="stat-value" id="api-call-count">0</div>
+      <div class="stat-desc">Total requests made</div>
+    </div>
+
+    <div class="stat">
+      <div class="stat-title">Average Response</div>
+      <div class="stat-value" id="avg-response-time">0ms</div>
+      <div class="stat-desc">Response time</div>
+    </div>
+
+    <div class="stat">
+      <div class="stat-title">Error Rate</div>
+      <div class="stat-value text-error" id="error-rate">0%</div>
+      <div class="stat-desc">Failed requests</div>
+    </div>
+  </div>
+
+  <div class="flex-1 overflow-hidden">
+    <div class="tabs">
+      <button class="tab tab-lifted tab-active" data-view="timeline">Timeline</button>
+      <button class="tab tab-lifted" data-view="endpoints">Endpoints</button>
+    </div>
+
+    <div id="timeline-view" class="p-4 h-full overflow-y-auto">
+      <!-- Timeline chart will be rendered here -->
+    </div>
+
+    <div id="endpoints-view" class="hidden p-4 h-full overflow-y-auto">
+      <table class="table w-full">
+        <thead>
+          <tr>
+            <th>Endpoint</th>
+            <th>Calls</th>
+            <th>Avg Time</th>
+            <th>Success Rate</th>
+          </tr>
+        </thead>
+        <tbody id="endpoints-stats">
+          <!-- Endpoint statistics will be rendered here -->
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+  import DebugService from '../../lib/DebugService';
+
+  const debug = DebugService.getInstance();
+  let currentView = 'timeline';
+
+  // Elements
+  const apiCallCount = document.getElementById('api-call-count');
+  const avgResponseTime = document.getElementById('avg-response-time');
+  const errorRate = document.getElementById('error-rate');
+  const timelineView = document.getElementById('timeline-view');
+  const endpointsView = document.getElementById('endpoints-view');
+  const endpointsStats = document.getElementById('endpoints-stats');
+
+  // View switching
+  document.querySelectorAll('[data-view]').forEach(tab => {
+    tab.addEventListener('click', (e) => {
+      const view = (e.currentTarget as HTMLElement).dataset.view;
+      if (view) {
+        switchView(view);
+      }
+    });
+  });
+
+  function switchView(view: string) {
+    currentView = view;
+    document.querySelectorAll('[data-view]').forEach(tab => {
+      tab.classList.toggle('tab-active', tab.getAttribute('data-view') === view);
+    });
+
+    timelineView?.classList.toggle('hidden', view !== 'timeline');
+    endpointsView?.classList.toggle('hidden', view !== 'endpoints');
+
+    updateView();
+  }
+
+  function updateStats() {
+    const networkLogs = debug.getLogs(['network']);
+
+    // Update general stats
+    if (apiCallCount) {
+      apiCallCount.textContent = networkLogs.length.toString();
+    }
+
+    if (avgResponseTime && networkLogs.length > 0) {
+      const avgTime = networkLogs.reduce((sum, log) =>
+        sum + (log.networkData?.duration || 0), 0) / networkLogs.length;
+      avgResponseTime.textContent = `${Math.round(avgTime)}ms`;
+    }
+
+    if (errorRate && networkLogs.length > 0) {
+      const errors = networkLogs.filter(log =>
+        (log.networkData?.responseStatus || 0) >= 400).length;
+      const rate = (errors / networkLogs.length) * 100;
+      errorRate.textContent = `${rate.toFixed(1)}%`;
+    }
+  }
+
+  function updateEndpointsStats() {
+    if (!endpointsStats) return;
+
+    const networkLogs = debug.getLogs(['network']);
+    const endpoints = new Map<string, {
+      calls: number;
+      totalTime: number;
+      errors: number;
+    }>();
+
+    // Aggregate data by endpoint
+    networkLogs.forEach(log => {
+      if (!log.networkData) return;
+
+      const url = new URL(log.networkData.url, window.location.origin);
+      const endpoint = `${log.networkData.method} ${url.pathname}`;
+
+      const stats = endpoints.get(endpoint) || {
+        calls: 0,
+        totalTime: 0,
+        errors: 0
+      };
+
+      stats.calls++;
+      stats.totalTime += log.networkData.duration;
+      if ((log.networkData.responseStatus || 0) >= 400) {
+        stats.errors++;
+      }
+
+      endpoints.set(endpoint, stats);
+    });
+
+    // Render endpoint statistics
+    endpointsStats.innerHTML = Array.from(endpoints.entries())
+      .map(([endpoint, stats]) => `
+        <tr>
+          <td class="font-mono text-sm">${endpoint}</td>
+          <td>${stats.calls}</td>
+          <td>${Math.round(stats.totalTime / stats.calls)}ms</td>
+          <td class="${(stats.calls - stats.errors) / stats.calls < 0.9 ? 'text-error' : ''}">
+            ${((stats.calls - stats.errors) / stats.calls * 100).toFixed(1)}%
+          </td>
+        </tr>
+      `).join('');
+  }
+
+  function updateTimeline() {
+    if (!timelineView) return;
+
+    const networkLogs = debug.getLogs(['network']);
+    // Implementation of timeline visualization
+    // This could be enhanced with a proper charting library
+    timelineView.innerHTML = networkLogs.map(log => `
+      <div class="relative h-8 mb-2">
+        <div class="absolute left-0 top-0 bottom-0 bg-primary/20 rounded"
+             style="width: ${Math.min(log.networkData?.duration || 0, 2000) / 20}%">
+          <div class="absolute inset-y-0 left-0 bg-primary/40 rounded"
+               style="width: ${Math.min((log.networkData?.duration || 0) / 3, 100)}%"></div>
+        </div>
+        <div class="absolute left-2 top-1/2 -translate-y-1/2 text-xs">
+          ${log.networkData?.method} ${new URL(log.networkData?.url || '', window.location.origin).pathname}
+          <span class="opacity-50">${log.networkData?.duration.toFixed(0)}ms</span>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  function updateView() {
+    updateStats();
+    if (currentView === 'timeline') {
+      updateTimeline();
+    } else {
+      updateEndpointsStats();
+    }
+  }
+
+  // Update when debug service notifies changes
+  debug.subscribe(updateView);
+  updateView();
+</script>

@@ -1,0 +1,445 @@
+---
+import Layout from "../../layouts/Layout.astro";
+import type { AuthData } from "../../types";
+import safeParseJson from "../../lib/safeParseJson";
+
+const tokenCookie = Astro.cookies.get('USER_DATA');
+const authData: AuthData | null = tokenCookie ? safeParseJson(tokenCookie.value) : null;
+
+if (!authData) {
+  return Astro.redirect('/en/login');
+}
+---
+
+<Layout title="Dashboard - Progres">
+  <div class="container mx-auto px-4 py-8 max-w-7xl" id="dashboard-app">
+    <!-- Loading/Error State Container -->
+    <div id="state-container"></div>
+
+    <!-- Main Content (hidden initially) -->
+    <div id="main-content" class="hidden">
+      <!-- Test Account Warning -->
+      <div id="test-account-banner" class="hidden alert alert-warning shadow-lg mb-6 relative">
+        <div class="flex items-center gap-3 w-full pr-8">
+          <svg xmlns="http://www.w3.org/2000/svg" class="stroke-current flex-shrink-0 h-6 w-6" fill="none" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+          </svg>
+          <div class="flex-1">
+            <h3 class="font-bold">Test Account - Demo Data</h3>
+            <div class="text-sm">You are viewing a demo account with sample data. This is not a real student profile.</div>
+          </div>
+        </div>
+        <button id="close-test-banner" class="btn btn-sm btn-circle btn-ghost absolute right-2 top-2">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Profile Overview -->
+      <div class="card bg-base-100 shadow-xl mb-8">
+        <div class="card-body">
+          <div class="flex flex-col md:flex-row items-center md:items-start gap-6">
+            <!-- Profile Image -->
+            <div class="avatar">
+              <div class="w-24 h-24 rounded-full ring ring-primary ring-offset-base-100 ring-offset-2">
+                <img id="profile-image" src="/favicon.svg" alt="Profile" />
+              </div>
+            </div>
+
+            <!-- Profile Info -->
+            <div class="flex-1 text-center md:text-left">
+              <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-2">
+                <div>
+                  <h2 class="text-3xl font-bold" id="profile-name">Loading...</h2>
+                  <div class="badge badge-success badge-lg mt-2" id="profile-id">-</div>
+                </div>
+                <button class="btn btn-primary gap-2" id="refresh-btn">
+                  <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                  </svg>
+                  Refresh Data
+                </button>
+              </div>
+
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-6">
+                <div class="stats shadow">
+                  <div class="stat">
+                    <div class="stat-title">Current Period</div>
+                    <div class="stat-value text-primary" id="profile-period">-</div>
+                    <div class="stat-desc" id="profile-group">-</div>
+                  </div>
+                </div>
+
+                <div class="stats shadow">
+                  <div class="stat">
+                    <div class="stat-title">Level</div>
+                    <div class="stat-value text-secondary" id="profile-level">-</div>
+                    <div class="stat-desc" id="profile-specialty">-</div>
+                  </div>
+                </div>
+
+                <div class="stats shadow">
+                  <div class="stat">
+                    <div class="stat-title">Academic Year</div>
+                    <div class="stat-value text-accent" id="profile-year">-</div>
+                    <div class="stat-desc" id="profile-establishment">-</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick Actions -->
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <a href="/en/timetable" class="card bg-base-100 shadow-xl hover:shadow-2xl transition-shadow">
+          <div class="card-body">
+            <h3 class="card-title">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+              </svg>
+              Time Table
+            </h3>
+            <p class="opacity-70">View your weekly class schedule</p>
+          </div>
+        </a>
+
+        <a href="/en/exams-schedule" class="card bg-base-100 shadow-xl hover:shadow-2xl transition-shadow">
+          <div class="card-body">
+            <h3 class="card-title">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-secondary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+              </svg>
+              Exam Schedule
+            </h3>
+            <p class="opacity-70">View your upcoming exams and their details</p>
+          </div>
+        </a>
+
+        <a href="/en/subjects" class="card bg-base-100 shadow-xl hover:shadow-2xl transition-shadow">
+          <div class="card-body">
+            <h3 class="card-title">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-accent" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+              </svg>
+              Subjects
+            </h3>
+            <p class="opacity-70">View your modules and their coefficients</p>
+          </div>
+        </a>
+
+        <a href="/en/coefficients" class="card bg-base-100 shadow-xl hover:shadow-2xl transition-shadow">
+          <div class="card-body">
+            <h3 class="card-title">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-warning" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+              </svg>
+              Coefficients
+            </h3>
+            <p class="opacity-70">Check module coefficients and evaluation methods</p>
+          </div>
+        </a>
+
+        <a href="/en/grades" class="card bg-base-100 shadow-xl hover:shadow-2xl transition-shadow">
+          <div class="card-body">
+            <h3 class="card-title">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-info" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+              </svg>
+              Grades
+            </h3>
+            <p class="opacity-70">Check your exam and assessment grades</p>
+          </div>
+        </a>
+
+        <a href="/en/academic-results" class="card bg-base-100 shadow-xl hover:shadow-2xl transition-shadow">
+          <div class="card-body">
+            <h3 class="card-title">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-success" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
+              </svg>
+              Academic Results
+            </h3>
+            <p class="opacity-70">View your period and annual grades</p>
+          </div>
+        </a>
+
+        <a href="/en/transcripts" class="card bg-base-100 shadow-xl hover:shadow-2xl transition-shadow">
+          <div class="card-body">
+            <h3 class="card-title">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+              </svg>
+              Transcripts
+            </h3>
+            <p class="opacity-70">View your full academic transcript</p>
+          </div>
+        </a>
+
+        <a href="/en/groups" class="card bg-base-100 shadow-xl hover:shadow-2xl transition-shadow">
+          <div class="card-body">
+            <h3 class="card-title">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-secondary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+              </svg>
+              Groups
+            </h3>
+            <p class="opacity-70">View your pedagogical groups</p>
+          </div>
+        </a>
+
+        <a href="/en/discharge" class="card bg-base-100 shadow-xl hover:shadow-2xl transition-shadow">
+          <div class="card-body">
+            <h3 class="card-title">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-accent" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              Discharge
+            </h3>
+            <p class="opacity-70">Check your discharge clearance status</p>
+          </div>
+        </a>
+
+        <a href="/en/accommodation" class="card bg-base-100 shadow-xl hover:shadow-2xl transition-shadow">
+          <div class="card-body">
+            <h3 class="card-title">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-warning" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
+              </svg>
+              Accommodation
+            </h3>
+            <p class="opacity-70">View your housing information</p>
+          </div>
+        </a>
+
+        <a href="/en/enrollments" class="card bg-base-100 shadow-xl hover:shadow-2xl transition-shadow">
+          <div class="card-body">
+            <h3 class="card-title">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-info" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+              </svg>
+              Enrollments
+            </h3>
+            <p class="opacity-70">View your academic enrollment history</p>
+          </div>
+        </a>
+
+        <a href="/en/transport" class="card bg-base-100 shadow-xl hover:shadow-2xl transition-shadow">
+          <div class="card-body">
+            <h3 class="card-title">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-secondary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+              </svg>
+              Transport
+            </h3>
+            <p class="opacity-70">View your transport card and status</p>
+          </div>
+        </a>
+
+
+      </div>
+    </div>
+  </div>
+</Layout>
+
+<script>
+  import UserService from "../../lib/UserService";
+  import { DataFetchingPipeline } from "../../lib/DataFetchingPipeline";
+  import { getLangFromUrl } from '../../i18n/utils';
+  import type { AuthData, UserData } from '../../types';
+
+  const refreshBtn = document.getElementById('refresh-btn');
+  const stateContainer = document.getElementById('state-container');
+  const mainContent = document.getElementById('main-content');
+  let isRefreshing = false;
+
+  const showError = (message: string, showRefreshHint = true) => {
+    if (!stateContainer) return;
+
+    stateContainer.innerHTML = `
+      <div class="alert alert-error shadow-lg mb-8">
+        <div class="flex items-center gap-3">
+          <svg xmlns="http://www.w3.org/2000/svg" class="stroke-current shrink-0 h-6 w-6" fill="none" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          <div>
+            <h3 class="font-bold">Error</h3>
+            <div class="text-sm">${message}</div>
+            ${showRefreshHint ? '<div class="text-sm mt-2">Try clicking the Refresh Data button above to reload your data.</div>' : ''}
+          </div>
+        </div>
+      </div>
+    `;
+  };
+
+  const showLoading = () => {
+    if (!stateContainer) return;
+
+    stateContainer.innerHTML = `
+      <div class="flex flex-col items-center justify-center py-12">
+        <span class="loading loading-spinner loading-lg text-primary"></span>
+        <p class="mt-4 text-base-content/70">Loading your dashboard...</p>
+      </div>
+    `;
+  };
+
+  const refreshData = async () => {
+    if (isRefreshing) return;
+
+    try {
+      isRefreshing = true;
+      refreshBtn?.classList.add('loading');
+      showLoading();
+
+      // Get auth data from cookie
+      const cookieValue = document.cookie
+        .split('; ')
+        .find(row => row.startsWith('USER_DATA='))
+        ?.split('=')[1];
+
+      if (!cookieValue) {
+        showError('Authentication data not found. Please log in again.');
+        return;
+      }
+
+      const authData: AuthData = JSON.parse(cookieValue);
+
+      // Fetch fresh data
+      const pipeline = new DataFetchingPipeline();
+      const result = await pipeline.fetchAllUserData(authData);
+
+      if (result.data) {
+        const userService = UserService.getInstance();
+        // Update cached data
+        await userService.createUser(result.data);
+        window.location.reload();
+      } else {
+        showError('Failed to refresh data. Please try again.');
+      }
+
+    } catch (error) {
+      console.error('Error refreshing data:', error);
+      showError('Failed to refresh data. Please try again later.');
+    } finally {
+      isRefreshing = false;
+      refreshBtn?.classList.remove('loading');
+    }
+  };
+
+  const loadDashboardData = async () => {
+    try {
+      console.log('[Dashboard] Starting loadDashboardData');
+      const userService = UserService.getInstance();
+      const userData = await userService.getUser() as UserData | null;
+      console.log('[Dashboard] Got userData:', !!userData);
+
+      if (!userData) {
+        console.log('[Dashboard] No userData found');
+        showError('No user data available. Please refresh to load your data.');
+        if (mainContent) mainContent.classList.add('hidden');
+        return;
+      }
+
+      console.log('[Dashboard] Showing main content');
+      // Show main content and hide state container
+      if (mainContent) mainContent.classList.remove('hidden');
+      if (stateContainer) stateContainer.innerHTML = '';
+
+      // Update Profile Section
+      const profileName = document.getElementById('profile-name');
+      if (profileName && userData.individu) {
+        profileName.textContent = `${userData.individu.prenomLatin} ${userData.individu.nomLatin}`;
+      }
+
+      const profileId = document.getElementById('profile-id');
+      if (profileId && userData.auth) {
+        profileId.textContent = userData.auth.userName;
+      }
+
+      const profileImage = document.getElementById('profile-image') as HTMLImageElement;
+      if (profileImage && userData.image) {
+        if (userData.image.startsWith('/') || userData.image.startsWith('http')) {
+          profileImage.src = userData.image;
+        } else {
+          profileImage.src = `data:image/jpeg;base64,${userData.image}`;
+        }
+
+        // Add test account indicator on image
+        if (userData.isTestAccount) {
+          profileImage.style.opacity = '0.7';
+          profileImage.style.filter = 'grayscale(30%)';
+        }
+      }
+
+      // Show test account banner if applicable
+      const testBanner = document.getElementById('test-account-banner');
+      if (testBanner && userData.isTestAccount) {
+        testBanner.classList.remove('hidden');
+        // Add close handler
+        const closeBtn = document.getElementById('close-test-banner');
+        if (closeBtn) {
+            closeBtn.addEventListener('click', () => {
+                testBanner.classList.add('hidden');
+            });
+        }
+      }
+
+      const profilePeriod = document.getElementById('profile-period');
+      if (profilePeriod) profilePeriod.textContent = userData.periods?.[0]?.code ?? 'N/A';
+
+      const profileGroup = document.getElementById('profile-group');
+      if (profileGroup && userData.groups?.[0]) {
+        profileGroup.textContent = `${userData.groups[0].nomGroupePedagogique} - ${userData.groups[0].nomSection}`;
+      }
+
+      const profileLevel = document.getElementById('profile-level');
+      if (profileLevel) profileLevel.textContent = userData.currentDia?.niveauLibelleLongLt?.split(' ')[0] ?? 'N/A';
+
+      const profileSpecialty = document.getElementById('profile-specialty');
+      if (profileSpecialty) profileSpecialty.textContent = userData.currentDia?.ofLlSpecialite ?? 'N/A';
+
+      const profileYear = document.getElementById('profile-year');
+      if (profileYear) profileYear.textContent = userData.currentDia?.anneeAcademiqueCode ?? 'N/A';
+
+      const profileEstablishment = document.getElementById('profile-establishment');
+      if (profileEstablishment) profileEstablishment.textContent = userData.currentDia?.llEtablissementLatin ?? 'N/A';
+
+      console.log('[Dashboard] Dashboard data loaded successfully');
+    } catch (error) {
+      console.error('[Dashboard] Error in loadDashboardData:', error);
+      showError('Failed to load dashboard data. Please try again.');
+    }
+  };
+
+  const initializePage = async () => {
+    try {
+      console.log('[Dashboard] Initializing page');
+      showLoading();
+      const userService = UserService.getInstance();
+      const userData = await userService.getUser();
+      console.log('[Dashboard] Initial userData check:', !!userData);
+
+      if (!userData) {
+        console.log('[Dashboard] No userData in initializePage');
+        showError('No user data available. Please refresh to load your data.');
+        return;
+      }
+
+      // Load the dashboard data
+      console.log('[Dashboard] Calling loadDashboardData');
+      await loadDashboardData();
+      console.log('[Dashboard] Page initialization complete');
+    } catch (error) {
+      console.error('[Dashboard] Error initializing dashboard:', error);
+      showError('Failed to load dashboard data.', true);
+    }
+  };
+
+  // Add refresh button click handler
+  refreshBtn?.addEventListener('click', refreshData);
+
+  // Initialize the page
+  initializePage();
+</script>

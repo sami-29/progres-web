@@ -1,0 +1,85 @@
+---
+import DebugService from '../../lib/DebugService';
+const debug = DebugService.getInstance();
+const filters = debug.getFilters();
+
+// Group filters by category
+const categories = {
+  'Log Levels': filters.filter(f => ['errors', 'warnings', 'info', 'debug'].includes(f.id)),
+  'Network': filters.filter(f => ['network', 'slow-requests', 'failed-requests'].includes(f.id)),
+  'Custom': filters.filter(f => !['errors', 'warnings', 'info', 'debug', 'network', 'slow-requests', 'failed-requests'].includes(f.id))
+};
+---
+
+<div class="border-b border-base-content/10">
+  <button class="w-full p-2 flex items-center justify-between hover:bg-base-200" id="filter-toggle">
+    <span class="font-semibold">Filters</span>
+    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 transform transition-transform" id="filter-icon" viewBox="0 0 20 20" fill="currentColor">
+      <path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd" />
+    </svg>
+  </button>
+  <div class="p-4 hidden" id="filter-content">
+    <div class="flex flex-col gap-4">
+      {Object.entries(categories).map(([category, categoryFilters]) => (
+        <div class="space-y-2">
+          <h3 class="font-semibold text-sm opacity-70">{category}</h3>
+          <div class="flex flex-wrap gap-2">
+            {categoryFilters.map(filter => (
+              <label class="label cursor-pointer gap-2">
+                <input
+                  type="checkbox"
+                  class="checkbox checkbox-sm"
+                  data-filter-id={filter.id}
+                  checked={filter.enabled}
+                />
+                <span class="label-text">{filter.name}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  </div>
+</div>
+
+<script>
+  import DebugService from '../../lib/DebugService';
+
+  const debug = DebugService.getInstance();
+  const filterToggle = document.getElementById('filter-toggle');
+  const filterContent = document.getElementById('filter-content');
+  const filterIcon = document.getElementById('filter-icon');
+
+  filterToggle?.addEventListener('click', () => {
+    filterContent?.classList.toggle('hidden');
+    filterIcon?.classList.toggle('rotate-180');
+  });
+
+  function updateFilters() {
+    const filterInputs = document.querySelectorAll('[data-filter-id]');
+    filterInputs.forEach(input => {
+      const filterId = input.getAttribute('data-filter-id');
+      if (filterId) {
+        const filter = debug.getFilters().find(f => f.id === filterId);
+        if (filter) {
+          (input as HTMLInputElement).checked = filter.enabled;
+        }
+      }
+    });
+  }
+
+  // Subscribe to filter changes
+  debug.subscribe(updateFilters);
+  updateFilters();
+
+  // Existing change handler
+  document.querySelectorAll('[data-filter-id]').forEach(input => {
+    input.addEventListener('change', (e) => {
+      const filterId = (e.currentTarget as HTMLInputElement).dataset.filterId;
+      if (filterId) {
+        debug.toggleFilter(filterId);
+        debug.forceUpdate(); // Add force update
+      }
+    });
+  });
+</script>

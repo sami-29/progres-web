@@ -1,0 +1,141 @@
+---
+import '../styles/global.css'
+import { getLangFromUrl } from '../i18n/utils';
+import Nav from '../components/Nav.astro';
+import Footer from '../components/Footer.astro';
+import DebugPanel from '../components/DebugPanel/index.astro';
+
+interface Props {
+	title?: string;
+	description?: string;
+}
+
+const {
+	title = "Progres - Student Portal",
+	description = "Access your academic information and manage your student profile"
+} = Astro.props;
+
+const lang = getLangFromUrl(Astro.url);
+
+const isDev = process.env.NODE_ENV === 'development';
+---
+
+<!doctype html>
+<html lang={lang} >
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="description" content={description} />
+		<meta name="viewport" content="width=device-width" />
+		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+		<meta name="generator" content={Astro.generator} />
+		<title>{title}</title>
+		<style is:global>
+			/* Hide elements with x-cloak until Alpine is ready */
+			[x-cloak] {
+				display: none !important;
+			}
+
+			@media print {
+				/* Hide UI elements */
+				.no-print, nav, footer, .debug-panel, #refresh-btn, .btn:not(.print-show),
+				.dropdown, .stats, .alert, h1, .badge:not(.print-show) {
+					display: none !important;
+				}
+
+				/* Reset body and main */
+				body, main {
+					background: white !important;
+					color: black !important;
+					margin: 0 !important;
+					padding: 0 !important;
+					min-height: auto !important;
+				}
+
+				/* General print styling */
+				.container {
+					max-width: none !important;
+					width: 100% !important;
+					padding: 20mm !important;
+				}
+
+				/* Force show elements marked for print */
+				.print-only {
+					display: block !important;
+				}
+
+				/* Print specific layouts */
+				@page {
+					size: A4;
+					margin: 15mm;
+				}
+
+				/* Transcript-specific print styles */
+				#content-container .card {
+					page-break-inside: avoid;
+					break-inside: avoid;
+					margin-bottom: 10mm !important;
+				}
+
+				#content-container .collapse {
+					border: 1px solid #ddd !important;
+					page-break-inside: avoid;
+				}
+
+				#content-container .collapse-title {
+					background: #f5f5f5 !important;
+					padding: 10px !important;
+				}
+
+				#content-container .collapse input {
+					display: none !important;
+				}
+
+				#content-container .collapse-content {
+					display: block !important;
+					max-height: none !important;
+					padding: 10px !important;
+				}
+
+				#content-container table {
+					width: 100% !important;
+					border-collapse: collapse !important;
+				}
+
+				#content-container table th,
+				#content-container table td {
+					border: 1px solid #ddd !important;
+					padding: 8px !important;
+					text-align: left !important;
+				}
+
+				#content-container table th {
+					background: #f5f5f5 !important;
+					font-weight: bold !important;
+				}
+
+			}
+		</style>
+	</head>
+	<body class="flex flex-col min-h-screen bg-base-200">
+		<div class="no-print">
+			<Nav />
+		</div>
+		<main class="flex-1 container mx-auto flex flex-col items-center justify-center">
+			<slot />
+		</main>
+		<div class="no-print">
+			<Footer />
+		</div>
+		{isDev && <div class="no-print"><DebugPanel /></div>}
+
+		<script>
+			import Alpine from 'alpinejs';
+
+			// Make Alpine available globally and start only once
+			if (!(window as any).Alpine) {
+				(window as any).Alpine = Alpine;
+				Alpine.start();
+			}
+		</script>
+	</body>
+</html>

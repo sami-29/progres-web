@@ -1,0 +1,11 @@
+---
+import type { GetStaticPaths } from "astro";
+import Prose from "../../../components/Prose.astro";
+
+const {title, content} = Astro.props
+
+export const getStaticPaths = (() => {
+
+    return [];
+}) satisfies GetStaticPaths;
+---

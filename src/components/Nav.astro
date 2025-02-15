@@ -1,0 +1,147 @@
+---
+import { getLangFromUrl, useTranslations } from "../i18n/utils";
+import LoggerService from "../lib/LoggerService";
+import safeParseJson from "../lib/safeParseJson";
+import type { AuthData } from "../types";
+
+const lang = getLangFromUrl(Astro.url);
+const t = useTranslations(lang);
+
+// Check auth state from cookie instead of IndexedDB
+const tokenCookie = Astro.cookies.get('USER_DATA');
+const authData: AuthData | null = tokenCookie ? safeParseJson(tokenCookie.value) : null;
+---
+<div class="navbar bg-base-100/50 backdrop-blur-sm shadow-lg">
+  <div class="flex-1">
+    <a href={`/${lang}/`} class="btn btn-ghost text-xl">
+      <span class="bg-gradient-to-r from-primary to-secondary bg-clip-text text-transparent font-bold">
+        Progres
+      </span>
+      <span class="opacity-50 font-normal">(Unofficial)</span>
+    </a>
+  </div>
+  <div class="flex-none gap-2">
+    {authData ? (
+      <div class="dropdown dropdown-end z-50">
+        <div tabindex="0" role="button" class="btn btn-ghost btn-circle avatar">
+          <div class="w-10 rounded-full bg-base-300">
+            <img
+              alt="Profile"
+              id="nav-profile-img"
+              src="/favicon.svg"
+              class="hidden"
+              onload="this.classList.remove('hidden')"
+            />
+          </div>
+        </div>
+        <ul tabindex="0" class="dropdown-content menu menu-sm z-[9999] mt-3 w-52 rounded-box bg-base-100/50 backdrop-blur-sm p-2 shadow-xl border border-base-content/5">
+          <li id="test-account-indicator" class="hidden">
+            <div class="text-warning text-xs font-bold pointer-events-none">
+              TEST ACCOUNT
+            </div>
+          </li>
+          <li>
+            <a class="justify-between font-medium" id="nav-profile-name">
+              Loading...
+            </a>
+          </li>
+          <li><a id="logout" class="text-error font-medium">Logout</a></li>
+        </ul>
+      </div>
+    ) : (
+      <a href={`/${lang}/login`} class="btn btn-primary btn-sm">Login</a>
+    )}
+  </div>
+</div>
+
+<script>
+  import UserService from '../lib/UserService';
+  import LoggerService from '../lib/LoggerService';
+  import Alpine from 'alpinejs';
+  import { getLangFromUrl } from '../i18n/utils';
+  const lang = getLangFromUrl(new URL(window.location.href));
+
+  document.addEventListener('alpine:init', () => {
+    Alpine.data('nav', () => ({
+      async handleLogout() {
+        try {
+          // Clear cookie
+          document.cookie = 'USER_DATA=; path=/; expires=Thu, 01 Jan 1970 00:00:01 GMT;';
+
+          // Clear IndexedDB data
+          const userService = UserService.getInstance();
+          await userService.deleteUser();
+
+          LoggerService.log('User logged out successfully');
+          window.location.href = '/en/login';
+        } catch (error) {
+          LoggerService.log(`Error during logout: ${error}`);
+        }
+      }
+    }));
+  });
+
+  // Load user data
+  const loadUserData = async () => {
+    try {
+      const userService = UserService.getInstance();
+      const userData = await userService.getUser();
+
+      if (userData) {
+        const profileImg = document.getElementById('nav-profile-img') as HTMLImageElement;
+        const profileName = document.getElementById('nav-profile-name') as HTMLAnchorElement;
+
+        if (userData.image) {
+          if (userData.image.startsWith('/') || userData.image.startsWith('http')) {
+            profileImg.src = userData.image;
+          } else {
+            profileImg.src = `data:image/jpeg;base64,${userData.image}`;
+          }
+
+          // Add test account indicator on image
+          if (userData.isTestAccount) {
+            profileImg.style.opacity = '0.7';
+            profileImg.style.filter = 'grayscale(30%)';
+          }
+        }
+
+        if (profileName) {
+          profileName.textContent = `${userData.individu.prenomLatin} ${userData.individu.nomLatin}`;
+          profileName.href = `/${lang}/account`;
+        }
+
+        // Show test account indicator if applicable
+        if (userData.isTestAccount) {
+          const testIndicator = document.getElementById('test-account-indicator');
+          if (testIndicator) {
+            testIndicator.classList.remove('hidden');
+          }
+        }
+      }
+    } catch (error) {
+      LoggerService.log(`Error loading user data in nav: ${error}`);
+    }
+  };
+
+  loadUserData();
+
+  // Add event listener to logout button
+  const logoutBtn = document.getElementById('logout');
+  if (logoutBtn) {
+    logoutBtn.addEventListener('click', async () => {
+      try {
+        // Clear cookie
+        document.cookie = 'USER_DATA=; path=/; expires=Thu, 01 Jan 1970 00:00:01 GMT;';
+
+        // Clear IndexedDB data
+        const userService = UserService.getInstance();
+        await userService.deleteUser();
+
+        LoggerService.log('User logged out successfully');
+        window.location.href = '/en/login';
+      } catch (error) {
+        LoggerService.log(`Error during logout: ${error}`);
+      }
+    });
+  }
+</script>
