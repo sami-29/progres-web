@@ -1,8 +1,11 @@
 # build output
 dist/
-
-# generated types
 .astro/
+apps/mobile/.expo/
+apps/mobile/.expo-shared/
+# `expo prebuild` output: a Gradle tree, regenerated from app.json, never committed
+apps/mobile/android/
+apps/mobile/ios/
 
 # dependencies
 node_modules/
@@ -17,9 +20,23 @@ pnpm-debug.log*
 .env
 .env.production
 
+# local dev variables for the Cloudflare adapter (`astro dev` reads apps/web/.dev.vars)
+apps/web/.dev.vars
+
 # macOS-specific files
 .DS_Store
 
 # jetbrains setting folder
 .idea/
 .aider*
+
+# scratch notes (build planning)
+.scratch/
+
+# tool artefacts
+.pi-lens-probe-home/
+.vitest/
+
+# cloudflare adapter build cache
+apps/web/.wrangler/
+.deploy/

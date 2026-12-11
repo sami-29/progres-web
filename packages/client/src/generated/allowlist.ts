@@ -1,0 +1,338 @@
+/**
+ * GENERATED FILE — DO NOT EDIT.
+ *
+ * Source: openapi/mesrs.openapi.yaml
+ * Regenerate: pnpm --filter @progres/client generate
+ */
+
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS' | 'TRACE'
+
+export type Evidence = 'verified' | 'inferred' | 'unverified'
+
+export type RateLimitBucket = 'login'
+
+export interface AllowedRoute {
+  readonly method: HttpMethod
+  readonly template: string
+  readonly pattern: RegExp
+  readonly operationId: string
+  readonly evidence: Evidence
+  readonly rateLimit: RateLimitBucket | null
+  /** Whether the contract requires the Credential for this operation. */
+  readonly authenticated: boolean
+}
+
+/** The upstream origins named by the contract. ADR 0007 allows exactly one. */
+export const UPSTREAM_ORIGIN = "https://progres.mesrs.dz" as const
+
+export const UPSTREAM_HOST = "progres.mesrs.dz" as const
+
+/** Every method-and-path pair the web proxy may forward. Everything else is not found. */
+export const ALLOWED_ROUTES: readonly AllowedRoute[] = [
+  {
+    method: "POST",
+    template: "/api/authentication/v1/",
+    pattern: /^\/api\/authentication\/v1\/$/,
+    operationId: "login",
+    evidence: "verified",
+    rateLimit: "login",
+    authenticated: false,
+  },
+  {
+    method: "POST",
+    template: "/api/authentication/v1/mfa/isMfaEnabled",
+    pattern: /^\/api\/authentication\/v1\/mfa\/isMfaEnabled$/,
+    operationId: "getMfaStatus",
+    evidence: "verified",
+    rateLimit: "login",
+    authenticated: false,
+  },
+  {
+    method: "POST",
+    template: "/api/authentication/v1/mfa/generate",
+    pattern: /^\/api\/authentication\/v1\/mfa\/generate$/,
+    operationId: "generateMfaSecret",
+    evidence: "verified",
+    rateLimit: null,
+    authenticated: true,
+  },
+  {
+    method: "POST",
+    template: "/api/authentication/v1/mfa/verifyToEnable",
+    pattern: /^\/api\/authentication\/v1\/mfa\/verifyToEnable$/,
+    operationId: "enableMfa",
+    evidence: "verified",
+    rateLimit: null,
+    authenticated: true,
+  },
+  {
+    method: "POST",
+    template: "/api/authentication/v1/mfa/verifyToDisable",
+    pattern: /^\/api\/authentication\/v1\/mfa\/verifyToDisable$/,
+    operationId: "disableMfa",
+    evidence: "verified",
+    rateLimit: null,
+    authenticated: true,
+  },
+  {
+    method: "GET",
+    template: "/api/infos/configuration",
+    pattern: /^\/api\/infos\/configuration$/,
+    operationId: "getConfiguration",
+    evidence: "verified",
+    rateLimit: null,
+    authenticated: false,
+  },
+  {
+    method: "GET",
+    template: "/api/infos/AnneeAcademiqueEncours",
+    pattern: /^\/api\/infos\/AnneeAcademiqueEncours$/,
+    operationId: "getCurrentAcademicYear",
+    evidence: "verified",
+    rateLimit: null,
+    authenticated: true,
+  },
+  {
+    method: "GET",
+    template: "/api/infos/bac/{uuid}/individu",
+    pattern: /^\/api\/infos\/bac\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\/individu$/,
+    operationId: "getStudent",
+    evidence: "verified",
+    rateLimit: null,
+    authenticated: true,
+  },
+  {
+    method: "GET",
+    template: "/api/infos/image/{uuid}",
+    pattern: /^\/api\/infos\/image\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/,
+    operationId: "getStudentPhoto",
+    evidence: "verified",
+    rateLimit: null,
+    authenticated: true,
+  },
+  {
+    method: "GET",
+    template: "/api/infos/logoEtablissement/{etablissementId}",
+    pattern: /^\/api\/infos\/logoEtablissement\/[0-9]+$/,
+    operationId: "getEstablishmentLogo",
+    evidence: "inferred",
+    rateLimit: null,
+    authenticated: true,
+  },
+  {
+    method: "POST",
+    template: "/api/infos/acceptecgu/{uuid}",
+    pattern: /^\/api\/infos\/acceptecgu\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/,
+    operationId: "acceptTerms",
+    evidence: "verified",
+    rateLimit: null,
+    authenticated: true,
+  },
+  {
+    method: "GET",
+    template: "/api/infos/bac/{uuid}/dias",
+    pattern: /^\/api\/infos\/bac\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\/dias$/,
+    operationId: "listEnrollments",
+    evidence: "verified",
+    rateLimit: null,
+    authenticated: true,
+  },
+  {
+    method: "GET",
+    template: "/api/infos/bac/{uuid}/anneeAcademique/{yearId}/dia",
+    pattern: /^\/api\/infos\/bac\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\/anneeAcademique\/[0-9]+\/dia$/,
+    operationId: "getEnrollmentForYear",
+    evidence: "verified",
+    rateLimit: null,
+    authenticated: true,
+  },
+  {
+    method: "GET",
+    template: "/api/infos/niveau/{niveauId}/periodes",
+    pattern: /^\/api\/infos\/niveau\/[0-9]+\/periodes$/,
+    operationId: "listPeriods",
+    evidence: "verified",
+    rateLimit: null,
+    authenticated: true,
+  },
+  {
+    method: "GET",
+    template: "/api/infos/dia/{diaId}/groups",
+    pattern: /^\/api\/infos\/dia\/[0-9]+\/groups$/,
+    operationId: "listGroups",
+    evidence: "verified",
+    rateLimit: null,
+    authenticated: true,
+  },
+  {
+    method: "GET",
+    template: "/api/infos/seanceEmploi/inscription/{diaId}",
+    pattern: /^\/api\/infos\/seanceEmploi\/inscription\/[0-9]+$/,
+    operationId: "listSchedule",
+    evidence: "verified",
+    rateLimit: null,
+    authenticated: true,
+  },
+  {
+    method: "GET",
+    template: "/api/infos/Examens/{ouvertureOffreFormationId}/niveau/{niveauId}/examens",
+    pattern: /^\/api\/infos\/Examens\/[0-9]+\/niveau\/[0-9]+\/examens$/,
+    operationId: "listExams",
+    evidence: "verified",
+    rateLimit: null,
+    authenticated: true,
+  },
+  {
+    method: "GET",
+    template: "/api/infos/offreFormation/{ouvertureOffreFormationId}/niveau/{niveauId}/Coefficients",
+    pattern: /^\/api\/infos\/offreFormation\/[0-9]+\/niveau\/[0-9]+\/Coefficients$/,
+    operationId: "listCoefficients",
+    evidence: "verified",
+    rateLimit: null,
+    authenticated: true,
+  },
+  {
+    method: "GET",
+    template: "/api/infos/planningSession/dia/{diaId}/noteExamens",
+    pattern: /^\/api\/infos\/planningSession\/dia\/[0-9]+\/noteExamens$/,
+    operationId: "listExamGrades",
+    evidence: "verified",
+    rateLimit: null,
+    authenticated: true,
+  },
+  {
+    method: "GET",
+    template: "/api/infos/controleContinue/dia/{diaId}/notesCC",
+    pattern: /^\/api\/infos\/controleContinue\/dia\/[0-9]+\/notesCC$/,
+    operationId: "listAssessmentGrades",
+    evidence: "verified",
+    rateLimit: null,
+    authenticated: true,
+  },
+  {
+    method: "GET",
+    template: "/api/infos/bac/{uuid}/dias/{diaId}/periode/bilans",
+    pattern: /^\/api\/infos\/bac\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\/dias\/[0-9]+\/periode\/bilans$/,
+    operationId: "listPeriodReports",
+    evidence: "verified",
+    rateLimit: null,
+    authenticated: true,
+  },
+  {
+    method: "GET",
+    template: "/api/infos/bac/{uuid}/dia/{diaId}/annuel/bilan",
+    pattern: /^\/api\/infos\/bac\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\/dia\/[0-9]+\/annuel\/bilan$/,
+    operationId: "getAnnualReport",
+    evidence: "verified",
+    rateLimit: null,
+    authenticated: true,
+  },
+  {
+    method: "POST",
+    template: "/api/infos/noteExamens/dia/{diaId}/{moduleId}/recours/{motif}",
+    pattern: /^\/api\/infos\/noteExamens\/dia\/[0-9]+\/[0-9]+\/recours\/[A-Za-z0-9](?:(?!%(?:2[fF]|5[cC]))[A-Za-z0-9._~%!$&'()*+,;=:@-])*$/,
+    operationId: "appealExamGrade",
+    evidence: "inferred",
+    rateLimit: null,
+    authenticated: true,
+  },
+  {
+    method: "POST",
+    template: "/api/infos/noteCC/dia/{diaId}/{moduleId}/recours/{motif}",
+    pattern: /^\/api\/infos\/noteCC\/dia\/[0-9]+\/[0-9]+\/recours\/[A-Za-z0-9](?:(?!%(?:2[fF]|5[cC]))[A-Za-z0-9._~%!$&'()*+,;=:@-])*$/,
+    operationId: "appealAssessmentGrade",
+    evidence: "inferred",
+    rateLimit: null,
+    authenticated: true,
+  },
+  {
+    method: "GET",
+    template: "/api/infos/bac/{uuid}/quitus",
+    pattern: /^\/api\/infos\/bac\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\/quitus$/,
+    operationId: "getDischarge",
+    evidence: "verified",
+    rateLimit: null,
+    authenticated: true,
+  },
+  {
+    method: "GET",
+    template: "/api/infos/bac/{uuid}/absences",
+    pattern: /^\/api\/infos\/bac\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\/absences$/,
+    operationId: "listAbsences",
+    evidence: "verified",
+    rateLimit: null,
+    authenticated: true,
+  },
+  {
+    method: "GET",
+    template: "/api/infos/bac/{uuid}/exclusions",
+    pattern: /^\/api\/infos\/bac\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\/exclusions$/,
+    operationId: "listExclusions",
+    evidence: "verified",
+    rateLimit: null,
+    authenticated: true,
+  },
+  {
+    method: "GET",
+    template: "/api/infos/bac/{uuid}/conges",
+    pattern: /^\/api\/infos\/bac\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\/conges$/,
+    operationId: "getAcademicLeave",
+    evidence: "verified",
+    rateLimit: null,
+    authenticated: true,
+  },
+  {
+    method: "GET",
+    template: "/api/infos/dettes/{uuid}",
+    pattern: /^\/api\/infos\/dettes\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/,
+    operationId: "listDebts",
+    evidence: "verified",
+    rateLimit: null,
+    authenticated: true,
+  },
+  {
+    method: "GET",
+    template: "/api/infos/demandeTransport/{uuid}/{diaId}",
+    pattern: /^\/api\/infos\/demandeTransport\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\/[0-9]+$/,
+    operationId: "getTransportRequest",
+    evidence: "verified",
+    rateLimit: null,
+    authenticated: true,
+  },
+  {
+    method: "GET",
+    template: "/api/infos/getCardeTransportSetram/{uuid}/{diaId}",
+    pattern: /^\/api\/infos\/getCardeTransportSetram\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\/[0-9]+$/,
+    operationId: "getSetramCard",
+    evidence: "inferred",
+    rateLimit: null,
+    authenticated: true,
+  },
+  {
+    method: "GET",
+    template: "/api/infos/wilayaInscription/{diaId}",
+    pattern: /^\/api\/infos\/wilayaInscription\/[0-9]+$/,
+    operationId: "getRegistrationWilaya",
+    evidence: "verified",
+    rateLimit: null,
+    authenticated: true,
+  },
+  {
+    method: "GET",
+    template: "/api/infos/bac/{uuid}/demandesHebregement",
+    pattern: /^\/api\/infos\/bac\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\/demandesHebregement$/,
+    operationId: "listAccommodationRequests",
+    evidence: "verified",
+    rateLimit: null,
+    authenticated: true,
+  },
+  {
+    method: "GET",
+    template: "/api/infos/bannerInformations",
+    pattern: /^\/api\/infos\/bannerInformations$/,
+    operationId: "listBanners",
+    evidence: "verified",
+    rateLimit: null,
+    authenticated: true,
+  },
+]

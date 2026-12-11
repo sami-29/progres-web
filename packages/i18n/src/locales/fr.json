@@ -1,0 +1,390 @@
+{
+  "appName": "Progres",
+  "ministry": "Ministère de l’Enseignement supérieur et de la Recherche scientifique",
+  "destinations": {
+    "home": "Accueil",
+    "cards": "Cartes",
+    "profile": "Profil",
+    "timetable": "Emploi du temps",
+    "notes": "Notes",
+    "timetableShort": "Planning"
+  },
+  "nav": {
+    "label": "Navigation principale"
+  },
+  "state": {
+    "loading": "Chargement…",
+    "empty": "Aucune donnée",
+    "error": "Une erreur est survenue",
+    "retry": "Réessayer"
+  },
+  "signIn": {
+    "title": "Connexion",
+    "account": "Utilisez votre compte étudiant MESRS.",
+    "sessionEnded": "Votre session a pris fin. Reconnectez-vous.",
+    "matricule": "Matricule",
+    "matriculeHint": "Sur votre carte d’étudiant.",
+    "continue": "Continuer",
+    "checking": "Vérification de votre compte…",
+    "password": "Mot de passe",
+    "showPassword": "Afficher le mot de passe",
+    "hidePassword": "Masquer le mot de passe",
+    "remember": "Rester connecté sur cet appareil",
+    "consent": "Envoyer mes identifiants à progres.mesrs.dz pour charger mon dossier étudiant.",
+    "consentRequired": "Cochez cette case pour charger votre dossier.",
+    "privacyNotice": "Site indépendant créé par Sami Bentaleb, non affilié au MESRS. Vos identifiants vont uniquement vers progres.mesrs.dz pour afficher vos données. Seul votre navigateur garde le mot de passe, si vous restez connecté. Vos droits d’accès, de rectification et d’effacement s’appliquent.",
+    "or": "ou",
+    "code": "Code à six chiffres",
+    "codeHint": "Saisissez le code de votre application d’authentification.",
+    "submit": "Se connecter",
+    "submitting": "Connexion en cours…",
+    "back": "Retour",
+    "invalidCredentials": "Mot de passe ou code incorrect. Vérifiez les deux, puis réessayez.",
+    "tooManyAttempts": "Trop de tentatives. Patientez quelques minutes avant de réessayer.",
+    "upstreamError": "La connexion a échoué. Réessayez.",
+    "offline": "Vous êtes hors ligne. Vérifiez votre connexion, puis réessayez.",
+    "demo": "Essayer la démo (sans connexion)",
+    "enteringDemo": "Ouverture de la démo…"
+  },
+  "demo": {
+    "banner": "Mode démo (données fictives)",
+    "exit": "Quitter la démo"
+  },
+  "cgu": {
+    "title": "Conditions générales d’utilisation",
+    "intro": "Pour utiliser Progres, vous devez accepter les conditions générales d’utilisation de la plateforme.",
+    "accept": "J’accepte les conditions",
+    "submitting": "Enregistrement de votre acceptation…",
+    "unconfirmed": "Nous n’avons pas pu confirmer que votre acceptation a été enregistrée. Rechargez la page pour vérifier.",
+    "offline": "Une connexion est nécessaire pour accepter les conditions. Reconnectez-vous, puis réessayez.",
+    "upstreamError": "Impossible de vérifier votre compte. Réessayez."
+  },
+  "grades": {
+    "count_one": "{{count}} note",
+    "count_many": "{{count}} de notes",
+    "count_other": "{{count}} notes",
+    "pass": "Validé",
+    "fail": "Non validé"
+  },
+  "yearSelector": {
+    "label": "Année universitaire",
+    "current": "En cours",
+    "short": "Année"
+  },
+  "enrollments": {
+    "title": "Mes inscriptions",
+    "group": "Groupe",
+    "section": "Section",
+    "groupMissing": "Groupe et section non publiés",
+    "select": "Lire cette inscription",
+    "empty": "Aucune inscription à afficher"
+  },
+  "gates": {
+    "noEnrolment": "Aucune inscription pour {{year}}.",
+    "noEnrolmentNoYear": "Aucune inscription pour cette année universitaire.",
+    "noEnrolmentAction": "Choisir une inscription",
+    "historicalYear": "Année {{year}} — lecture seule",
+    "historicalYearAction": "Revenir à l’année en cours",
+    "transportNotActivated": "Le transport n’est pas activé pour cette inscription.",
+    "historicalYearShort": "Lecture seule"
+  },
+  "banner": {
+    "offline": "Hors ligne — données du {{date}}",
+    "stale": "Données du {{date}}"
+  },
+  "savedCopy": {
+    "banner": "Déconnecté — données du {{date}}",
+    "signIn": "Se connecter"
+  },
+  "profil": {
+    "title": "Profil",
+    "noPhoto": "Aucune photo enregistrée. Vos initiales s’affichent à sa place.",
+    "noName": "Nom non renseigné.",
+    "establishment": "Établissement",
+    "noEstablishment": "Établissement non renseigné.",
+    "language": "Langue",
+    "twoFactor": "Authentification à deux facteurs",
+    "signOut": "Se déconnecter",
+    "signOutQuestion": "Se déconnecter ?",
+    "signOutDetail": "Votre session sera fermée et vos données seront retirées de cet appareil.",
+    "cancel": "Annuler",
+    "signingOut": "Déconnexion…",
+    "cachedOffline": "Hors ligne — données du {{date}}",
+    "cachedStale": "Données du {{date}}",
+    "errorDetail": "Impossible de charger votre profil.",
+    "offlineDetail": "Vous êtes hors ligne. Vérifiez votre connexion, puis réessayez.",
+    "twoFactorOn": "Activée",
+    "twoFactorOff": "Désactivée"
+  },
+  "languages": {
+    "ar": "العربية",
+    "fr": "Français",
+    "en": "English"
+  },
+  "timetable": {
+    "title": "Emploi du temps",
+    "viewGrid": "Grille",
+    "viewList": "Liste",
+    "viewDay": "Par jour",
+    "exportIcs": "Exporter (.ics)",
+    "days": "Jours de la semaine",
+    "now": "En cours",
+    "next": "Prochain cours",
+    "empty": "Votre faculté n’a pas encore publié d’emploi du temps sur Progres pour cette année.",
+    "errorDetail": "Impossible de charger votre emploi du temps.",
+    "offlineDetail": "Vous êtes hors ligne. Vérifiez votre connexion, puis réessayez.",
+    "cachedStale": "Données du {{date}}",
+    "noSession": "Aucun cours",
+    "dayUnknown": "Jour non précisé"
+  },
+  "examSchedule": {
+    "title": "Examens",
+    "empty": "Aucun examen publié pour cette inscription.",
+    "errorDetail": "Impossible de charger vos examens.",
+    "offlineDetail": "Vous êtes hors ligne. Vérifiez votre connexion, puis réessayez.",
+    "cachedStale": "Données du {{date}}",
+    "periodUnknown": "Période non précisée",
+    "dateUnknown": "Date non précisée",
+    "duration": "{{minutes}} min"
+  },
+  "notes": {
+    "title": "Notes",
+    "examens": "Examens",
+    "controleContinu": "Contrôle continu",
+    "period": "Période",
+    "empty": "Aucune note n’est encore publiée.",
+    "emptySegment": "Aucune note publiée pour cette période.",
+    "open": "Voir le détail",
+    "notGraded": "Non noté",
+    "absent": "Absent",
+    "unnamedModule": "Module sans nom",
+    "score": "{{score}} / 20",
+    "cachedStale": "Données du {{date}}",
+    "errorDetail": "Impossible de charger vos notes.",
+    "offlineDetail": "Vous êtes hors ligne. Vérifiez votre connexion, puis réessayez.",
+    "average": "Moyenne du semestre"
+  },
+  "accueil": {
+    "greeting": "Bonjour",
+    "enrolment": {
+      "label": "Inscription en cours",
+      "empty": "Aucune inscription pour cette année universitaire.",
+      "choose": "Choisir une inscription"
+    },
+    "announcements": {
+      "title": "Annonces",
+      "loading": "Chargement des annonces…",
+      "empty": "Aucune annonce pour le moment.",
+      "error": "Impossible de charger les annonces.",
+      "retry": "Réessayer"
+    },
+    "card": {
+      "label": "Carte étudiant",
+      "lastName": "Nom",
+      "firstName": "Prénom",
+      "birth": "Date et lieu de naissance",
+      "domain": "Domaine",
+      "field": "Filière",
+      "matricule": "Matricule",
+      "noPhoto": "Aucune photo enregistrée.",
+      "photoAlt": "Photo de {{name}}",
+      "noQr": "QR non disponible.",
+      "qrAlt": "Code QR de l’inscription"
+    },
+    "groups": {
+      "studies": "Études",
+      "administration": "Administration",
+      "services": "Vie universitaire"
+    },
+    "schedule": {
+      "today": "Cours du jour",
+      "nextExam": "Prochain examen",
+      "startsIn": "Dans",
+      "day": "jour",
+      "days": "jours",
+      "hours": "h",
+      "minutes": "min",
+      "room": "Salle"
+    },
+    "items": {
+      "timetable": "Emploi du temps",
+      "examSchedule": "Examens",
+      "notes": "Notes",
+      "transcript": "Relevé de notes",
+      "situation": "Situation administrative",
+      "discharge": "Quitus",
+      "enrollments": "Mes inscriptions",
+      "transport": "Transport",
+      "accommodation": "Hébergement"
+    }
+  },
+  "releve": {
+    "title": "Relevé de notes",
+    "summary": "Résultats",
+    "periods": "Bilans par période",
+    "annual": "Bilan annuel",
+    "average": "Moyenne",
+    "credits": "Crédits acquis",
+    "creditsUnit": "Crédits",
+    "decision": "Décision",
+    "units": "Unités d’enseignement",
+    "modules": "Modules",
+    "coefficient": "Coefficient",
+    "coefficientShort": "Coef",
+    "module": "Module",
+    "noPeriods": "Aucun bilan de période n’est disponible pour cette inscription.",
+    "noAnnual": "Le bilan annuel n’est pas disponible pour cette inscription.",
+    "empty": "Aucun bilan n’est disponible pour cette inscription.",
+    "notProvided": "Non renseigné",
+    "print": "Imprimer"
+  },
+  "situation": {
+    "title": "Situation administrative",
+    "attendance": "Assiduité",
+    "exclusions": "Exclusions",
+    "leave": "Congé académique",
+    "debts": "Dettes",
+    "attendanceEmpty": "Aucune absence enregistrée.",
+    "exclusionsEmpty": "Aucune exclusion enregistrée.",
+    "leaveEmpty": "Aucun congé académique enregistré.",
+    "debtsEmpty": "Aucune dette enregistrée.",
+    "unknown": "Le détail de cette rubrique n’est pas disponible.",
+    "empty": "Rien à signaler : aucune absence, exclusion, congé ni dette n’est enregistré."
+  },
+  "transport": {
+    "title": "Transport",
+    "setram": "Carte SETRAM",
+    "noSetram": "Le MESRS n’a enregistré aucune carte SETRAM pour cette inscription. Aucun code QR SETRAM ne peut être affiché.",
+    "request": "Demande de transport",
+    "noRequest": "Aucune demande de transport enregistrée.",
+    "status": "État de la demande",
+    "activated": "Transport activé",
+    "notActivated": "Transport non activé",
+    "requestedAt": "Date de la demande",
+    "expiresAt": "Valable jusqu’au",
+    "wilaya": "Wilaya d’inscription",
+    "noWilaya": "Wilaya d’inscription non renseignée.",
+    "unknownWilaya": "Code de wilaya inconnu ({{code}})",
+    "qr": "Code QR de la carte",
+    "empty": "Aucune donnée de transport n’est disponible pour cette inscription.",
+    "notProvided": "Non renseigné"
+  },
+  "hebergement": {
+    "title": "Hébergement",
+    "year": "Année universitaire",
+    "provider": "Prestataire",
+    "residence": "Résidence",
+    "pavilion": "Pavillon",
+    "notProvided": "Non renseigné",
+    "empty": "Aucun hébergement enregistré."
+  },
+  "discharge": {
+    "title": "Quitus",
+    "department": "Département",
+    "faculty": "Faculté",
+    "library": "Bibliothèque",
+    "residence": "Hébergement",
+    "scholarship": "Bourse",
+    "cleared": "Quitus délivré",
+    "blocked": "Refusé",
+    "unknown": "Non renseigné",
+    "reason": "Motif du refus",
+    "empty": "Aucun quitus n’est disponible pour cette inscription.",
+    "print": "Imprimer"
+  },
+  "update": {
+    "title": "Une nouvelle version est prête",
+    "body": "Rechargez pour l’utiliser. Votre écran actuel reste affiché jusque-là.",
+    "reload": "Recharger",
+    "later": "Plus tard"
+  },
+  "cartes": {
+    "title": "Cartes",
+    "scan": "Présentez ce code à l’entrée.",
+    "codeUnavailable": "Code indisponible.",
+    "notCached": "Vos codes ne sont pas encore enregistrés sur cet appareil.",
+    "openHome": "Ouvrir l’accueil",
+    "inscription": {
+      "title": "Carte d’inscription",
+      "qrAlt": "Code QR de l’inscription"
+    },
+    "accommodation": {
+      "title": "Hébergement",
+      "none": "Aucun hébergement enregistré.",
+      "recorded": "Hébergement enregistré",
+      "qrAlt": "Code QR de l’hébergement"
+    },
+    "transport": {
+      "title": "Transport",
+      "subtitle": "Carte SETRAM",
+      "qrAlt": "Code QR du transport",
+      "none": "Aucune carte SETRAM enregistrée."
+    },
+    "transportCard": {
+      "title": "Carte de transport",
+      "qrAlt": "Code QR de la carte de transport"
+    },
+    "setramCard": {
+      "title": "Carte SETRAM",
+      "qrAlt": "Code QR de la carte SETRAM",
+      "expires": "Valable jusqu’au {{date}}"
+    }
+  },
+  "gradeDetail": {
+    "title": "Détail de la note",
+    "back": "Retour aux notes",
+    "code": "Code",
+    "period": "Période",
+    "exam": "Examen",
+    "controleContinu": "Contrôle continu",
+    "outOf": "/ 20",
+    "coefficient": "Coefficient",
+    "notGraded": "Non noté",
+    "absent": "Absent",
+    "notProvided": "Non renseigné",
+    "unnamedModule": "Module sans nom",
+    "appealTitle": "Recours",
+    "appealPrompt": "Vous pouvez déposer un recours pour cette note depuis Progres.",
+    "reasonLabel": "Motif du recours",
+    "reasons": {
+      "missingExam": "Note manquante",
+      "markingError": "Erreur de notation"
+    },
+    "chooseReason": "Choisissez un motif pour continuer.",
+    "appealAction": "Déposer un recours",
+    "confirmAction": "Confirmer l’envoi",
+    "confirmBody": "Motif retenu : {{reason}}. Un recours déposé ne peut être ni modifié ni retiré.",
+    "cancel": "Annuler",
+    "notAllowed": "Les recours ne sont pas ouverts pour ce module.",
+    "windowClosed": "Le délai de recours est clos.",
+    "filed": "Recours déjà déposé.",
+    "window": "Dépôt du {{from}} au {{to}}",
+    "windowUntil": "Dépôt jusqu’au {{to}}",
+    "windowFrom": "Dépôt à partir du {{from}}",
+    "cachedStale": "Données du {{date}}",
+    "errorDetail": "Impossible de charger cette note.",
+    "offlineDetail": "Vous êtes hors ligne. Vérifiez votre connexion, puis réessayez.",
+    "empty": "Ce module n’est pas disponible pour cette inscription."
+  },
+  "appealWrite": {
+    "targetLabel": "Note concernée",
+    "confirmBody": "Recours pour {{module}} — {{grade}}. Motif : {{reason}}.",
+    "submitting": "Envoi du recours…",
+    "sent": "Votre recours a bien été envoyé.",
+    "unconfirmed": "Nous n’avons pas pu confirmer que votre recours a été envoyé.",
+    "unconfirmedWarning": "Réessayer peut déposer un second recours.",
+    "retry": "Réessayer l’envoi",
+    "offline": "Vous êtes hors ligne : l’envoi du recours est désactivé et rien ne sera envoyé plus tard.",
+    "notLive": "L’envoi du recours est désactivé sur des données enregistrées ; rien ne sera envoyé plus tard.",
+    "noModule": "Le recours n’est pas disponible pour ce module depuis cet écran.",
+    "demo": "Les recours sont désactivés en mode démo. Rien n’est envoyé au MESRS."
+  },
+  "simulator": {
+    "open": "Simuler mes moyennes",
+    "title": "Simulateur de moyenne",
+    "disclaimer": "Calcul local dans votre navigateur. Rien n’est enregistré ni envoyé au MESRS.",
+    "reset": "Réinitialiser",
+    "close": "Fermer",
+    "creditsPair": "{{earned}} / {{total}} crédits"
+  }
+}

@@ -1,33 +1,32 @@
 {
-  "name": "progres-web",
+  "name": "progres",
+  "version": "0.0.0",
+  "private": true,
   "type": "module",
-  "version": "0.0.1",
   "packageManager": "pnpm@10.14.0",
-  "scripts": {
-    "dev": "astro dev",
-    "build": "astro build",
-    "deploy": "astro build && wrangler deploy",
-    "preview": "wrangler dev",
-    "astro": "astro"
+  "engines": {
+    "node": ">=22.13.0"
   },
-  "dependencies": {
-    "@astrojs/alpinejs": "^0.4.3",
-    "@astrojs/cloudflare": "^12.2.1",
-    "@astrojs/sitemap": "^3.2.1",
-    "@tailwindcss/vite": "^4.0.4",
-    "@types/alpinejs": "^3.13.11",
-    "@types/qrcode": "^1.5.6",
-    "alpinejs": "^3.14.8",
-    "astro": "^5.2.5",
-    "html2canvas": "^1.4.1",
-    "jspdf": "^3.0.4",
-    "qrcode": "^1.5.4",
-    "tailwindcss": "^4.0.4",
-    "wrangler": "^4.51.0",
-    "zod": "^4.1.13"
+  "scripts": {
+    "prepare": "git config core.hooksPath .githooks 2>/dev/null || true",
+    "build": "pnpm -r --if-present build",
+    "test": "vitest run",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "lint": "pnpm --filter @progres/client lint",
+    "generate": "pnpm --filter @progres/client generate",
+    "check:generated": "pnpm --filter @progres/client check:generated",
+    "dev:web": "pnpm --filter @progres/web dev",
+    "dev:mobile": "pnpm --filter @progres/mobile start"
   },
   "devDependencies": {
-    "@tailwindcss/typography": "^0.5.16",
-    "daisyui": "^5.0.0-beta.7"
+    "happy-dom": "21.0.4",
+    "playwright-core": "1.65.2",
+    "typescript": "5.9.3",
+    "vitest": "5.0.5"
+  },
+  "pnpm": {
+    "overrides": {
+      "react-dom": "19.3.0"
+    }
   }
 }

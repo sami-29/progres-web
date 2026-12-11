@@ -1,0 +1,28 @@
+{
+  "expo": {
+    "name": "Progres",
+    "slug": "progres",
+    "version": "0.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "platforms": ["ios", "android"],
+    "plugins": [
+      [
+        "expo-secure-store",
+        {
+          "configureAndroidBackup": true,
+          "faceIDPermission": false
+        }
+      ],
+      "./plugins/withAndroidSize"
+    ],
+    "android": {
+      "package": "dz.progres.app",
+      "allowBackup": false
+    },
+    "ios": {
+      "bundleIdentifier": "dz.progres.app",
+      "supportsTablet": true
+    }
+  }
+}

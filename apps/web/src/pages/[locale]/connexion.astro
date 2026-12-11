@@ -1,0 +1,20 @@
+---
+import { SignIn } from '../../components/SignIn'
+import Shell from '../../layouts/Shell.astro'
+import { href } from '../../routes'
+import { compactCss, signInCss } from '../../styles/theme'
+import { LOCALES, documentAttributes, messages, type Locale } from '@progres/i18n'
+
+export function getStaticPaths() {
+  return LOCALES.map((locale) => ({ params: { locale } }))
+}
+
+const { locale } = Astro.params as { locale: Locale }
+const { lang, dir } = documentAttributes(locale)
+const copy = messages[locale]
+---
+
+<Shell screen="signIn" locale={lang} dir={dir} title={`${copy.signIn.title} — ${copy.appName}`}>
+  <style is:global set:html={compactCss(signInCss)}></style>
+  <SignIn client:load locale={locale} next={href(locale, 'home')} />
+</Shell>

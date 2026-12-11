@@ -1,0 +1,389 @@
+{
+  "appName": "Progres",
+  "ministry": "Ministry of Higher Education and Scientific Research",
+  "destinations": {
+    "home": "Home",
+    "cards": "Cards",
+    "profile": "Profile",
+    "timetable": "Timetable",
+    "notes": "Grades",
+    "timetableShort": "Timetable"
+  },
+  "nav": {
+    "label": "Main navigation"
+  },
+  "state": {
+    "loading": "Loading…",
+    "empty": "No data",
+    "error": "Something went wrong",
+    "retry": "Try again"
+  },
+  "signIn": {
+    "title": "Sign in",
+    "account": "Use your MESRS student account.",
+    "sessionEnded": "Your session ended. Sign in again.",
+    "matricule": "Matricule",
+    "matriculeHint": "On your student card.",
+    "continue": "Continue",
+    "checking": "Checking your account…",
+    "password": "Password",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
+    "remember": "Stay signed in on this device",
+    "consent": "Send my login to progres.mesrs.dz so this site can load my student record.",
+    "consentRequired": "Tick this box to load your record.",
+    "privacyNotice": "Built by Sami Bentaleb, not affiliated with MESRS. Your login goes only to progres.mesrs.dz to display your record. Only your browser keeps the password, if you stay signed in. Your rights of access, correction, and deletion apply.",
+    "or": "or",
+    "code": "Six-digit code",
+    "codeHint": "Enter the code from your authenticator app.",
+    "submit": "Sign in",
+    "submitting": "Signing in…",
+    "back": "Back",
+    "invalidCredentials": "Wrong password or code. Check both, then try again.",
+    "tooManyAttempts": "Too many attempts. Wait a few minutes before trying again.",
+    "upstreamError": "Sign-in failed. Try again.",
+    "offline": "You are offline. Check your connection, then try again.",
+    "demo": "Try demo (no sign-in)",
+    "enteringDemo": "Opening demo…"
+  },
+  "demo": {
+    "banner": "Demo mode (sample data)",
+    "exit": "Exit demo"
+  },
+  "cgu": {
+    "title": "Terms of use",
+    "intro": "To use Progres, you must accept the platform's terms of use.",
+    "accept": "I accept the terms",
+    "submitting": "Saving your acceptance…",
+    "unconfirmed": "We could not confirm that your acceptance was saved. Reload the page to check.",
+    "offline": "A connection is needed to accept the terms. Reconnect, then try again.",
+    "upstreamError": "We could not check your account. Try again."
+  },
+  "grades": {
+    "count_one": "{{count}} grade",
+    "count_other": "{{count}} grades",
+    "pass": "Validated",
+    "fail": "Not validated"
+  },
+  "yearSelector": {
+    "label": "Academic year",
+    "current": "Current",
+    "short": "Year"
+  },
+  "enrollments": {
+    "title": "My enrolments",
+    "group": "Group",
+    "section": "Section",
+    "groupMissing": "Group and section not published",
+    "select": "Read this enrolment",
+    "empty": "No enrolment to show"
+  },
+  "gates": {
+    "noEnrolment": "No enrolment for {{year}}.",
+    "noEnrolmentNoYear": "No enrolment for this academic year.",
+    "noEnrolmentAction": "Choose an enrolment",
+    "historicalYear": "{{year}} — read-only",
+    "historicalYearAction": "Back to the current year",
+    "transportNotActivated": "Transport is not activated for this enrolment.",
+    "historicalYearShort": "Read-only"
+  },
+  "banner": {
+    "offline": "Offline — data from {{date}}",
+    "stale": "Data from {{date}}"
+  },
+  "savedCopy": {
+    "banner": "Signed out — data from {{date}}",
+    "signIn": "Sign in"
+  },
+  "profil": {
+    "title": "Profile",
+    "noPhoto": "No photo on file. Your initials stand in for it.",
+    "noName": "No name on file.",
+    "establishment": "Institution",
+    "noEstablishment": "No institution on file.",
+    "language": "Language",
+    "twoFactor": "Two-factor authentication",
+    "signOut": "Sign out",
+    "signOutQuestion": "Sign out?",
+    "signOutDetail": "Your session will end and your data will be removed from this device.",
+    "cancel": "Cancel",
+    "signingOut": "Signing out…",
+    "cachedOffline": "Offline — data from {{date}}",
+    "cachedStale": "Data from {{date}}",
+    "errorDetail": "We could not load your profile.",
+    "offlineDetail": "You are offline. Check your connection, then try again.",
+    "twoFactorOn": "On",
+    "twoFactorOff": "Off"
+  },
+  "languages": {
+    "ar": "العربية",
+    "fr": "Français",
+    "en": "English"
+  },
+  "timetable": {
+    "title": "Timetable",
+    "viewGrid": "Week grid",
+    "viewList": "List",
+    "viewDay": "By day",
+    "exportIcs": "Export (.ics)",
+    "days": "Days of the week",
+    "now": "In progress",
+    "next": "Next class",
+    "empty": "Your faculty hasn't posted a timetable on Progres for this year.",
+    "errorDetail": "Your timetable could not be loaded.",
+    "offlineDetail": "You are offline. Check your connection, then try again.",
+    "cachedStale": "Data from {{date}}",
+    "noSession": "No class",
+    "dayUnknown": "Day not stated"
+  },
+  "examSchedule": {
+    "title": "Exams",
+    "empty": "No exam has been published for this enrolment yet.",
+    "errorDetail": "Your exams could not be loaded.",
+    "offlineDetail": "You are offline. Check your connection, then try again.",
+    "cachedStale": "Data from {{date}}",
+    "periodUnknown": "Period not stated",
+    "dateUnknown": "Date not stated",
+    "duration": "{{minutes}} min"
+  },
+  "notes": {
+    "title": "Grades",
+    "examens": "Exams",
+    "controleContinu": "Continuous assessment",
+    "period": "Period",
+    "empty": "No grades have been published yet.",
+    "emptySegment": "No grades published for this period.",
+    "open": "View details",
+    "notGraded": "Not graded",
+    "absent": "Absent",
+    "unnamedModule": "Unnamed module",
+    "score": "{{score}} / 20",
+    "cachedStale": "Data from {{date}}",
+    "errorDetail": "We could not load your grades.",
+    "offlineDetail": "You are offline. Check your connection, then try again.",
+    "average": "Semester average"
+  },
+  "accueil": {
+    "greeting": "Hello",
+    "enrolment": {
+      "label": "Current enrolment",
+      "empty": "No enrolment for this academic year.",
+      "choose": "Choose an enrolment"
+    },
+    "announcements": {
+      "title": "Announcements",
+      "loading": "Loading announcements…",
+      "empty": "No announcements yet.",
+      "error": "We could not load announcements.",
+      "retry": "Try again"
+    },
+    "card": {
+      "label": "Student card",
+      "lastName": "Surname",
+      "firstName": "First name",
+      "birth": "Date and place of birth",
+      "domain": "Domain",
+      "field": "Field of study",
+      "matricule": "Matricule",
+      "noPhoto": "No photo on file.",
+      "photoAlt": "Photo of {{name}}",
+      "noQr": "QR not available.",
+      "qrAlt": "Enrolment QR code"
+    },
+    "groups": {
+      "studies": "Studies",
+      "administration": "Administration",
+      "services": "Campus life"
+    },
+    "schedule": {
+      "today": "Today's classes",
+      "nextExam": "Next exam",
+      "startsIn": "In",
+      "day": "day",
+      "days": "days",
+      "hours": "h",
+      "minutes": "min",
+      "room": "Room"
+    },
+    "items": {
+      "timetable": "Timetable",
+      "examSchedule": "Exams",
+      "notes": "Grades",
+      "transcript": "Transcript",
+      "situation": "Administrative situation",
+      "discharge": "Clearance",
+      "enrollments": "My enrolments",
+      "transport": "Transport",
+      "accommodation": "Accommodation"
+    }
+  },
+  "releve": {
+    "title": "Transcript",
+    "summary": "Results",
+    "periods": "Period reports",
+    "annual": "Annual summary",
+    "average": "Average",
+    "credits": "Credits earned",
+    "creditsUnit": "Credits",
+    "decision": "Decision",
+    "units": "Teaching units",
+    "modules": "Modules",
+    "coefficient": "Coefficient",
+    "coefficientShort": "Coef",
+    "module": "Module",
+    "noPeriods": "No period report is available for this enrolment.",
+    "noAnnual": "The annual summary is not available for this enrolment.",
+    "empty": "No report is available for this enrolment.",
+    "notProvided": "Not provided",
+    "print": "Print"
+  },
+  "situation": {
+    "title": "Administrative situation",
+    "attendance": "Attendance",
+    "exclusions": "Exclusions",
+    "leave": "Academic leave",
+    "debts": "Debts",
+    "attendanceEmpty": "No absence is on record.",
+    "exclusionsEmpty": "No exclusion is on record.",
+    "leaveEmpty": "No academic leave is on record.",
+    "debtsEmpty": "No debt is on record.",
+    "unknown": "The detail of this section is not available.",
+    "empty": "Nothing to report: no absence, exclusion, leave or debt is on record."
+  },
+  "transport": {
+    "title": "Transport",
+    "setram": "SETRAM card",
+    "noSetram": "MESRS has no SETRAM card on record for this enrolment, so no SETRAM QR code can be shown.",
+    "request": "Transport request",
+    "noRequest": "No transport request is on record.",
+    "status": "Request status",
+    "activated": "Transport activated",
+    "notActivated": "Transport not activated",
+    "requestedAt": "Requested on",
+    "expiresAt": "Valid until",
+    "wilaya": "Wilaya of enrolment",
+    "noWilaya": "Wilaya of enrolment not provided.",
+    "unknownWilaya": "Unknown wilaya code ({{code}})",
+    "qr": "Card QR code",
+    "empty": "No transport data is available for this enrolment.",
+    "notProvided": "Not provided"
+  },
+  "hebergement": {
+    "title": "Accommodation",
+    "year": "Academic year",
+    "provider": "Provider",
+    "residence": "Residence",
+    "pavilion": "Pavilion",
+    "notProvided": "Not provided",
+    "empty": "No accommodation is on record."
+  },
+  "discharge": {
+    "title": "Clearance",
+    "department": "Department",
+    "faculty": "Faculty",
+    "library": "Library",
+    "residence": "Accommodation",
+    "scholarship": "Scholarship",
+    "cleared": "Cleared",
+    "blocked": "Refused",
+    "unknown": "Not provided",
+    "reason": "Rejection reason",
+    "empty": "No clearance is available for this enrolment.",
+    "print": "Print"
+  },
+  "update": {
+    "title": "A new version is ready",
+    "body": "Reload to use it. Your current screen stays as it is until you do.",
+    "reload": "Reload",
+    "later": "Later"
+  },
+  "cartes": {
+    "title": "Cards",
+    "scan": "Present this code at the entrance.",
+    "codeUnavailable": "Code unavailable.",
+    "notCached": "Your codes are not saved on this device yet.",
+    "openHome": "Open Home",
+    "inscription": {
+      "title": "Enrolment card",
+      "qrAlt": "Enrolment QR code"
+    },
+    "accommodation": {
+      "title": "Accommodation",
+      "none": "No accommodation is on record.",
+      "recorded": "Accommodation on record",
+      "qrAlt": "Accommodation QR code"
+    },
+    "transport": {
+      "title": "Transport",
+      "subtitle": "SETRAM card",
+      "qrAlt": "Transport QR code",
+      "none": "No SETRAM card is on record."
+    },
+    "transportCard": {
+      "title": "Transport card",
+      "qrAlt": "Transport card QR code"
+    },
+    "setramCard": {
+      "title": "SETRAM card",
+      "qrAlt": "SETRAM card QR code",
+      "expires": "Valid until {{date}}"
+    }
+  },
+  "gradeDetail": {
+    "title": "Grade detail",
+    "back": "Back to grades",
+    "code": "Code",
+    "period": "Period",
+    "exam": "Exam",
+    "controleContinu": "Continuous assessment",
+    "outOf": "/ 20",
+    "coefficient": "Coefficient",
+    "notGraded": "Not graded",
+    "absent": "Absent",
+    "notProvided": "Not provided",
+    "unnamedModule": "Unnamed module",
+    "appealTitle": "Appeal",
+    "appealPrompt": "You can file an appeal for this grade from Progres.",
+    "reasonLabel": "Appeal reason",
+    "reasons": {
+      "missingExam": "Missing mark",
+      "markingError": "Marking error"
+    },
+    "chooseReason": "Choose a reason to continue.",
+    "appealAction": "File an appeal",
+    "confirmAction": "Confirm and send",
+    "confirmBody": "Selected reason: {{reason}}. A filed appeal cannot be edited or withdrawn.",
+    "cancel": "Cancel",
+    "notAllowed": "Appeals are not open for this module.",
+    "windowClosed": "The appeal window is closed.",
+    "filed": "An appeal is already on file.",
+    "window": "Filing from {{from}} to {{to}}",
+    "windowUntil": "Filing until {{to}}",
+    "windowFrom": "Filing from {{from}}",
+    "cachedStale": "Data from {{date}}",
+    "errorDetail": "We could not load this grade.",
+    "offlineDetail": "You are offline. Check your connection, then try again.",
+    "empty": "This module is not available for this enrolment."
+  },
+  "appealWrite": {
+    "targetLabel": "Grade concerned",
+    "confirmBody": "Appeal for {{module}} — {{grade}}. Reason: {{reason}}.",
+    "submitting": "Sending the appeal…",
+    "sent": "Your appeal has been sent.",
+    "unconfirmed": "We could not confirm that your appeal was sent.",
+    "unconfirmedWarning": "Trying again may file a second appeal.",
+    "retry": "Try sending again",
+    "offline": "You are offline: the appeal action is disabled and nothing will be sent later.",
+    "notLive": "The appeal action is disabled on saved data; nothing will be sent later.",
+    "noModule": "An appeal is not available for this module from this screen.",
+    "demo": "Appeals are turned off in demo mode. Nothing is sent to MESRS."
+  },
+  "simulator": {
+    "open": "Simulate averages",
+    "title": "What-if average simulator",
+    "disclaimer": "Runs locally in your browser. Nothing is saved or sent to MESRS.",
+    "reset": "Reset",
+    "close": "Close",
+    "creditsPair": "{{earned}} / {{total}} credits"
+  }
+}

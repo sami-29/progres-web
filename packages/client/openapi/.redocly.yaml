@@ -1,0 +1,12 @@
+# The three rules below fight the evidence, so they are off on purpose.
+# no-path-trailing-slash — `/api/authentication/v1/` is the verified wire path; shortening it would
+#   be a guess about what the server tolerates.
+# operation-4xx-response — the 400/401/403 bodies are captured, but most operations return none of
+#   them, and forcing invented responses would make the contract lie.
+# info-license — the contract is reverse-engineered and carries no licence.
+extends:
+  - recommended
+rules:
+  no-path-trailing-slash: off
+  operation-4xx-response: off
+  info-license: off

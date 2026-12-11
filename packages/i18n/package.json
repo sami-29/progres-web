@@ -1,0 +1,20 @@
+{
+  "name": "@progres/i18n",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./i18next": "./src/i18n.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "i18next": "26.5.11"
+  }
+}

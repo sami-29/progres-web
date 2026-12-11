@@ -1,0 +1,20 @@
+---
+import { Releve } from '../../components/Releve'
+import Shell from '../../layouts/Shell.astro'
+import { href } from '../../routes'
+import { compactCss, releveCss } from '../../styles/theme'
+import { LOCALES, documentAttributes, messages, type Locale } from '@progres/i18n'
+
+export function getStaticPaths() {
+  return LOCALES.map((locale) => ({ params: { locale } }))
+}
+
+const { locale } = Astro.params as { locale: Locale }
+const { lang, dir } = documentAttributes(locale)
+const copy = messages[locale]
+---
+
+<Shell screen="transcript" locale={lang} dir={dir} title={`${copy.releve.title} — ${copy.appName}`}>
+  <style is:global set:html={compactCss(releveCss)}></style>
+  <Releve client:load locale={locale} signIn={href(locale, 'signIn')} />
+</Shell>

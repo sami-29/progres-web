@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Runs the lint and type checks CI runs, so a type error stops here instead of on the PR.
+# Tests stay in CI. Skip once with `git push --no-verify`.
+set -uo pipefail
+cd "$(git rev-parse --show-toplevel)"
+if [ ! -d node_modules ]; then
+  echo "pre-push: no node_modules here; run pnpm install first (or push with --no-verify)" >&2
+  exit 1
+fi
+log="$(mktemp -t progres-pre-push.XXXXXX)"
+if pnpm lint >"$log" 2>&1 && pnpm typecheck >>"$log" 2>&1; then
+  rm -f "$log"
+  exit 0
+fi
+tail -n 40 "$log" | cut -c1-200
+echo "pre-push: lint or typecheck failed (full log: $log)" >&2
+exit 1

@@ -1,0 +1,217 @@
+import type { Enrollment, Group, StudentUuid } from '@progres/client'
+import {
+  createStudentKeys,
+  orderEnrollments,
+  resolveScreenState,
+  resolveYearSelection,
+  shouldRetryQuery,
+  staleTimeFor,
+  type SessionState,
+  type StudentKeys,
+  type YearSelection,
+  type YearSelectionStore,
+} from '@progres/hooks'
+import { direction, formatDate, interpolate, messages, pickLocalized, type Direction, type Locale } from '@progres/i18n'
+import { cachedStudentKeys } from '../cache/savedCopy'
+
+import { readThroughCache, type MobileQueryClient } from './read'
+
+/** The three reads Mes inscriptions makes; `ProgresClient` satisfies it. */
+export interface EnrollmentsClient {
+  getEnrollments(uuid: StudentUuid): Promise<Enrollment[]>
+  getGroups(diaId: number): Promise<Group[]>
+  getCurrentYear(): Promise<{ readonly code: string | null } | null>
+}
+
+export interface EnrollmentRow {
+  readonly id: number
+  readonly yearCode: string | null
+  readonly field: string
+  readonly current: boolean
+  readonly selected: boolean
+  readonly groups: readonly { readonly name: string | null; readonly section: string | null }[]
+  /** The one selection value this row writes when chosen. */
+  readonly selection: YearSelection
+}
+
+export interface EnrollmentsYearOption {
+  readonly diaId: number
+  readonly yearCode: string | null
+  readonly label: string
+}
+
+export type EnrollmentsModel = {
+  readonly state: 'loading' | 'empty' | 'error' | 'cached' | 'saved-copy' | 'ready'
+  readonly locale: Locale
+  readonly dir: Direction
+  readonly title: string
+  readonly groupLabel: string
+  readonly sectionLabel: string
+  readonly groupMissing: string
+  readonly selectLabel: string
+  readonly rows: readonly EnrollmentRow[]
+  readonly yearOptions: readonly EnrollmentsYearOption[]
+  readonly currentYearCode: string | null
+  readonly selected: YearSelection | null
+  /** Switching the year writes the persisted selection; a Saved copy hides the control. */
+  readonly canSelect: boolean
+  readonly banner: string | null
+  readonly error: string | null
+  readonly retry: string
+  readonly empty: string | null
+}
+
+export interface EnrollmentsDeps {
+  readonly client: EnrollmentsClient
+  /** `null` in a Saved copy: the cache's owner names the student. */
+  readonly uuid: StudentUuid | null
+  readonly queryClient: MobileQueryClient
+  readonly store: YearSelectionStore
+  readonly session: SessionState
+  readonly locale: Locale
+  readonly online?: boolean
+  readonly now?: () => number
+}
+
+const emptyModel = (locale: Locale): EnrollmentsModel => {
+  const copy = messages[locale]
+  return {
+    state: 'loading',
+    locale,
+    dir: direction(locale),
+    title: copy.enrollments.title,
+    groupLabel: copy.enrollments.group,
+    sectionLabel: copy.enrollments.section,
+    groupMissing: copy.enrollments.groupMissing,
+    selectLabel: copy.enrollments.select,
+    rows: [],
+    yearOptions: [],
+    currentYearCode: null,
+    selected: null,
+    canSelect: false,
+    banner: null,
+    error: null,
+    retry: copy.state.retry,
+    empty: null,
+  }
+}
+
+/** The skeleton: the title and two placeholder rows, so the layout does not jump. */
+export function initialEnrollments(locale: Locale): EnrollmentsModel {
+  return emptyModel(locale)
+}
+
+/**
+ * Mes inscriptions: the current and previous enrolments with the group and section each one
+ * carries, and the one place where the year selection is written. The selection is the same
+ * persisted value every academic screen reads, so a switch here is a cache miss there.
+ */
+export async function loadEnrollments(deps: EnrollmentsDeps): Promise<EnrollmentsModel> {
+  const { client, queryClient, store, session, locale } = deps
+  const online = deps.online ?? true
+  const now = deps.now?.() ?? Date.now()
+  const copy = messages[locale]
+  const staleTime = staleTimeFor('slow')
+
+  const keys: StudentKeys | null =
+    deps.uuid === null ? cachedStudentKeys(queryClient) : createStudentKeys(deps.uuid)
+  if (keys === null) {
+    return { ...emptyModel(locale), state: 'error', error: copy.state.error, retry: copy.state.retry }
+  }
+
+  const read = async <T,>(key: ReturnType<StudentKeys['profile']>, fetch: () => Promise<T>) =>
+    readThroughCache<T>({ queryClient, key, session, fetch, staleTime })
+
+  const [listRead, yearRead] = await Promise.all([
+    read<readonly Enrollment[]>(keys.enrollments(), () => client.getEnrollments(keys.uuid)),
+    read<{ readonly code: string | null } | null>(keys.currentYear(), () => client.getCurrentYear()),
+  ])
+
+  const enrollments = Array.isArray(listRead.data) ? listRead.data : []
+  const currentYearCode = yearRead.data?.code ?? null
+  const ordered = orderEnrollments([...enrollments], currentYearCode)
+  const stored = await store.read(keys.uuid)
+  const selection = resolveYearSelection({
+    uuid: keys.uuid,
+    enrollments: ordered,
+    currentYearCode,
+    stored,
+  })
+
+  // One request per enrolment — and one that fails leaves only that row without its group.
+  const groups = await Promise.all(
+    ordered.map(async (entry) => {
+      const queryKey = keys.groups(entry.id)
+      if (session === 'saved') {
+        return queryClient.getQueryData<readonly Group[]>(queryKey) ?? []
+      }
+      try {
+        return await queryClient.fetchQuery({
+          queryKey,
+          queryFn: () => client.getGroups(entry.id),
+          staleTime,
+          retry: shouldRetryQuery,
+        })
+      } catch {
+        return []
+      }
+    }),
+  )
+
+  const rows: readonly EnrollmentRow[] = ordered.map((entry, index) => ({
+    id: entry.id,
+    yearCode: entry.yearCode,
+    field: pickLocalized(entry.program.field, locale) ?? '',
+    current: currentYearCode !== null && entry.yearCode === currentYearCode,
+    selected: selection?.diaId === entry.id,
+    groups: (groups[index] ?? []).map((group) => ({ name: group.name, section: group.section })),
+    selection: { uuid: keys.uuid, diaId: entry.id, yearCode: entry.yearCode },
+  }))
+
+  const resolved = resolveScreenState<readonly Enrollment[]>({
+    query: listRead,
+    session,
+    online,
+    now,
+    staleTime,
+    platform: 'mobile',
+  })
+
+  const banner =
+    resolved.kind === 'cached'
+      ? interpolate(copy.banner.offline, { date: formatDate(locale, resolved.fetchedAt) })
+      : null
+
+  return {
+    // Mes inscriptions has no gate; a gated answer can only be a mis-wired session.
+    state: resolved.kind === 'gated' ? 'error' : resolved.kind,
+    locale,
+    dir: direction(locale),
+    title: copy.enrollments.title,
+    groupLabel: copy.enrollments.group,
+    sectionLabel: copy.enrollments.section,
+    groupMissing: copy.enrollments.groupMissing,
+    selectLabel: copy.enrollments.select,
+    rows,
+    yearOptions: ordered.map((entry) => ({
+      diaId: entry.id,
+      yearCode: entry.yearCode,
+      label: pickLocalized(entry.program.field, locale) ?? '',
+    })),
+    currentYearCode,
+    selected: selection,
+    canSelect: session === 'live',
+    banner,
+    error: resolved.kind === 'error' ? copy.state.error : null,
+    retry: copy.state.retry,
+    empty: resolved.kind === 'empty' ? copy.enrollments.empty : null,
+  }
+}
+
+/** The one write this screen has: the global, persisted year selection. */
+export async function selectEnrollmentYear(
+  store: YearSelectionStore,
+  selection: YearSelection,
+): Promise<void> {
+  await store.write(selection)
+}

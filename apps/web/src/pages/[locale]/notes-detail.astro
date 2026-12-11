@@ -1,0 +1,30 @@
+---
+import { GradeDetail } from '../../components/GradeDetail'
+import Shell from '../../layouts/Shell.astro'
+import { href } from '../../routes'
+import { compactCss, gradeDetailCss } from '../../styles/theme'
+import { LOCALES, documentAttributes, messages, type Locale } from '@progres/i18n'
+
+/**
+ * Grade detail, a static page like every other screen: its module comes in the query string
+ * (`/{locale}/notes-detail?module={moduleId}`), so no host rewrite is needed. The component
+ * reads `module` after hydration and refetches the notes reads itself.
+ */
+export function getStaticPaths() {
+  return LOCALES.map((locale) => ({ params: { locale } }))
+}
+
+const { locale } = Astro.params as { locale: Locale }
+const { lang, dir } = documentAttributes(locale)
+const copy = messages[locale]
+---
+
+<Shell screen="gradeDetail" locale={lang} dir={dir} title={`${copy.gradeDetail.title} — ${copy.appName}`}>
+  <style is:global set:html={compactCss(gradeDetailCss)}></style>
+  <GradeDetail
+    client:load
+    locale={locale}
+    signIn={href(locale, 'signIn')}
+    backHref={href(locale, 'notes')}
+  />
+</Shell>

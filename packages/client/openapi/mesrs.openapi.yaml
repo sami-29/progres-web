@@ -1,0 +1,1158 @@
+openapi: 3.1.0
+info:
+  title: MESRS PROGRES student API
+  version: 2.5.0+2026-10-27
+  summary: Reverse-engineered contract for the student surface of progres.mesrs.dz
+  description: |
+    Source of truth for the endpoints the official WebEtu 2.5.0 client calls, reconstructed
+    statically in research/webetu-apk-catalog.
+
+    ## Evidence
+
+    Every operation carries `x-evidence`: `verified` (read in the shipped bundle), `inferred`
+    (follows from several verified facts) or `unverified` (plausible, not evidenced). A response
+    schema named `UnverifiedPayload` or `UnverifiedRows` means the fields are unknown; it accepts
+    any object (and `null`) rather than inventing properties.
+
+    ## Auth
+
+    `authorization: <raw JWT>` — no `Bearer` prefix. No refresh endpoint exists. The official app
+    sends `X-DIA-ID` and `X-IND-ID` once an enrollment is loaded; whether the server enforces them
+    is unverified, so they are deliberately absent from this contract.
+
+    ## Failures
+
+    - `401` ends the session (the only status that does).
+    - `403` is credential failure at login and "forbidden / no data" elsewhere; never a session end.
+    - No `authorization` header answers `400 text/plain "missing or malformed JWT"`; a malformed,
+      unsigned or expired token answers `401 text/plain "Invalid or expired JWT"`. Both are
+      publicly cacheable upstream for an hour. Never treat `400` as a session end.
+
+    ## Unmodelled
+
+    Error bodies and parts of `/configuration` are not captured yet; see issue #17 (token failure
+    responses) and #18 (authenticated payloads).
+
+    ## Generated artefacts
+
+    The web proxy allowlist, the operation/evidence table and `packages/client` wire types are all
+    derived from this file. Do not edit generated files by hand; run the generator instead.
+
+    The third-party ONOU host is not part of this contract: it was decided out of scope in issue #21.
+    The legacy `quittance.mesrs.dz` host and its `/api/{uuid}/qitus` route are out of scope too
+    (ADR 0007): discharge data comes from `/api/infos/bac/{uuid}/quitus` on the student host.
+servers:
+  - url: https://progres.mesrs.dz
+    description: All student traffic and auth. The only upstream the proxy may name (ADR 0007).
+security:
+  - mesrsToken: []
+tags:
+  - name: auth
+    description: Sign-in, MFA and the token that follows.
+  - name: configuration
+    description: Pre-authentication feature flags.
+  - name: student
+    description: The student record, photo and terms acceptance.
+  - name: enrollment
+    description: Academic years and the enrollment (DIA) inside them.
+  - name: academics
+    description: Periods, groups, timetable, exams, grades and reports.
+  - name: appeals
+    description: Grade appeals (recours).
+  - name: account
+    description: Discharge, debts, absences, exclusions and academic leave.
+  - name: services
+    description: Transport, accommodation and push registration.
+
+paths:
+  /api/authentication/v1/:
+    post:
+      tags: [auth]
+      operationId: login
+      summary: Sign in and receive the Credential
+      description: JSON body, not form-encoded. With MFA enabled the password is sent only
+        together with `mfaKey`. Success requires `token` and `uuid`; `expirationDate` is ignored
+        by the official app, which relies on the JWT `exp` instead.
+      security: []
+      x-evidence: verified
+      x-rate-limit: login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LoginRequest'}
+      responses:
+        '200':
+          description: Signed in
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LoginResponse'}
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          description: Rate limited by the proxy, not by MESRS
+
+  /api/authentication/v1/mfa/isMfaEnabled:
+    post:
+      tags: [auth]
+      operationId: getMfaStatus
+      summary: Check whether an account uses TOTP two-factor
+      description: Pre-login; the client renames `mfaEnable` to `mfaActive`.
+      security: []
+      x-evidence: verified
+      x-rate-limit: login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MfaStatusRequest'}
+      responses:
+        '200':
+          description: MFA flag
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MfaStatusResponse'}
+
+  /api/authentication/v1/mfa/generate:
+    post:
+      tags: [auth]
+      operationId: generateMfaSecret
+      summary: Create a TOTP secret to enrol an authenticator app
+      x-evidence: verified
+      responses:
+        '200':
+          description: Secret for QR or manual entry; only `secret` is read
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MfaGenerateResponse'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/authentication/v1/mfa/verifyToEnable:
+    post:
+      tags: [auth]
+      operationId: enableMfa
+      summary: Confirm a TOTP code and turn MFA on
+      description: A returned `token` replaces the stored one.
+      x-evidence: verified
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MfaEnableRequest'}
+      responses:
+        '200':
+          description: Code checked
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MfaEnableResponse'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/authentication/v1/mfa/verifyToDisable:
+    post:
+      tags: [auth]
+      operationId: disableMfa
+      summary: Turn MFA off with a TOTP code
+      x-evidence: verified
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MfaDisableRequest'}
+      responses:
+        '200':
+          description: Code checked
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MfaDisableResponse'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/infos/configuration:
+    get:
+      tags: [configuration]
+      operationId: getConfiguration
+      summary: Pre-authentication feature flags
+      description: The official app stores the body in redux and reads only
+        `etuBac.config.urlApiProgres`, `urlApiResto` and `urlApiOnou`, which can redirect the
+        client to a different origin at runtime. The rest of the shape is not captured.
+      security: []
+      x-evidence: verified
+      responses:
+        '200':
+          description: Flags
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Configuration'}
+
+  /api/infos/AnneeAcademiqueEncours:
+    get:
+      tags: [enrollment]
+      operationId: getCurrentAcademicYear
+      summary: The current academic year
+      description: '`AnneeAcademiqueEncours` is the correct spelling; `AnneeAcademicqueEncours` 404s.'
+      x-evidence: verified
+      responses:
+        '200':
+          description: Current year, read for `code` and `id`
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AcademicYear'}
+        '400':
+          $ref: '#/components/responses/MissingToken'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/infos/bac/{uuid}/individu:
+    get:
+      tags: [student]
+      operationId: getStudent
+      summary: The student record
+      parameters:
+        - $ref: '#/components/parameters/studentUuid'
+      x-evidence: verified
+      responses:
+        '200':
+          description: Student record
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Individu'}
+        '400':
+          $ref: '#/components/responses/MissingToken'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/infos/image/{uuid}:
+    get:
+      tags: [student]
+      operationId: getStudentPhoto
+      summary: Profile photo
+      parameters:
+        - $ref: '#/components/parameters/studentUuid'
+      x-evidence: verified
+      responses:
+        '200':
+          description: Image bytes
+          content:
+            image/*:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/infos/logoEtablissement/{etablissementId}:
+    get:
+      tags: [enrollment]
+      operationId: getEstablishmentLogo
+      summary: Logo of a university or school
+      description: |
+        A base64 string in a JSON body ("Gets the logo of the current university/school encoded as
+        a Base64 String" in the community client's generated schema). Read-only. The image type is
+        not stated upstream and the id field is unverified: our capture of `dias` names it
+        `etablissementId`, community clients read `refEtablissementId` (ADR 0010).
+      parameters:
+        - $ref: '#/components/parameters/etablissementId'
+      x-evidence: inferred
+      responses:
+        '200':
+          description: The logo as a base64 string, with or without a `data:` prefix
+          content:
+            application/json:
+              schema: {type: string}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/infos/acceptecgu/{uuid}:
+    post:
+      tags: [student]
+      operationId: acceptTerms
+      summary: Accept the terms of use (CGU)
+      description: Client-enforced only; server enforcement is unverified.
+      parameters:
+        - $ref: '#/components/parameters/studentUuid'
+      x-evidence: verified
+      responses:
+        '200':
+          description: Accepted; the client then sets `individu.accepter_cgu` locally
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/infos/bac/{uuid}/dias:
+    get:
+      tags: [enrollment]
+      operationId: listEnrollments
+      summary: Every enrollment the student has
+      parameters:
+        - $ref: '#/components/parameters/studentUuid'
+      x-evidence: verified
+      responses:
+        '200':
+          description: Enrollments
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Dia'}
+        '400':
+          $ref: '#/components/responses/MissingToken'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/infos/bac/{uuid}/anneeAcademique/{yearId}/dia:
+    get:
+      tags: [enrollment]
+      operationId: getEnrollmentForYear
+      summary: The enrollment for one academic year
+      parameters:
+        - $ref: '#/components/parameters/studentUuid'
+        - $ref: '#/components/parameters/yearId'
+      x-evidence: verified
+      responses:
+        '200':
+          description: Enrollment
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Dia'}
+        '400':
+          $ref: '#/components/responses/MissingToken'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/infos/niveau/{niveauId}/periodes:
+    get:
+      tags: [academics]
+      operationId: listPeriods
+      summary: Periods of a level
+      parameters:
+        - $ref: '#/components/parameters/niveauId'
+      x-evidence: verified
+      responses:
+        '200':
+          description: Periods
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Period'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/infos/dia/{diaId}/groups:
+    get:
+      tags: [academics]
+      operationId: listGroups
+      summary: Pedagogical groups of an enrollment
+      parameters:
+        - $ref: '#/components/parameters/diaId'
+      x-evidence: verified
+      responses:
+        '200':
+          description: Groups
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Group'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/infos/seanceEmploi/inscription/{diaId}:
+    get:
+      tags: [academics]
+      operationId: listSchedule
+      summary: Weekly timetable
+      parameters:
+        - $ref: '#/components/parameters/diaId'
+      x-evidence: verified
+      responses:
+        '200':
+          description: Class sessions
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/SubjectSchedule'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/infos/Examens/{ouvertureOffreFormationId}/niveau/{niveauId}/examens:
+    get:
+      tags: [academics]
+      operationId: listExams
+      summary: Exam schedule for an offer and level
+      parameters:
+        - $ref: '#/components/parameters/offerId'
+        - $ref: '#/components/parameters/niveauId'
+      x-evidence: verified
+      responses:
+        '200':
+          description: Exams
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Exam'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/infos/offreFormation/{ouvertureOffreFormationId}/niveau/{niveauId}/Coefficients:
+    get:
+      tags: [academics]
+      operationId: listCoefficients
+      summary: Module coefficients for an offer and level
+      parameters:
+        - $ref: '#/components/parameters/offerId'
+        - $ref: '#/components/parameters/niveauId'
+      x-evidence: verified
+      responses:
+        '200':
+          description: Coefficients
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Coefficient'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/infos/planningSession/dia/{diaId}/noteExamens:
+    get:
+      tags: [academics]
+      operationId: listExamGrades
+      summary: Exam grades for an enrollment
+      parameters:
+        - $ref: '#/components/parameters/diaId'
+      x-evidence: verified
+      responses:
+        '200':
+          description: Exam grades, per period
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/NoteExamen'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/infos/controleContinue/dia/{diaId}/notesCC:
+    get:
+      tags: [academics]
+      operationId: listAssessmentGrades
+      summary: Continuous-assessment grades for an enrollment
+      parameters:
+        - $ref: '#/components/parameters/diaId'
+      x-evidence: verified
+      responses:
+        '200':
+          description: Assessment grades
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/NoteCc'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/infos/bac/{uuid}/dias/{diaId}/periode/bilans:
+    get:
+      tags: [academics]
+      operationId: listPeriodReports
+      summary: Per-period grade reports for an enrollment
+      description: Note the plural `dias` in this path and the singular `dia` in the annual one.
+      parameters:
+        - $ref: '#/components/parameters/studentUuid'
+        - $ref: '#/components/parameters/diaId'
+      x-evidence: verified
+      responses:
+        '200':
+          description: Period reports
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/PeriodReport'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/infos/bac/{uuid}/dia/{diaId}/annuel/bilan:
+    get:
+      tags: [academics]
+      operationId: getAnnualReport
+      summary: Annual grade report
+      description: Answers an array; the official app takes `[0]` and treats an empty array as missing.
+      parameters:
+        - $ref: '#/components/parameters/studentUuid'
+        - $ref: '#/components/parameters/diaId'
+      x-evidence: verified
+      responses:
+        '200':
+          description: Annual report, at most one element
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 1
+                items: {$ref: '#/components/schemas/AnnualReport'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/infos/noteExamens/dia/{diaId}/{moduleId}/recours/{motif}:
+    post:
+      tags: [appeals]
+      operationId: appealExamGrade
+      summary: Appeal an exam grade
+      description: The `motif` segment is one of the two fixed French labels in the parameter enum,
+        sent URL-encoded once whatever the student's language (ADR 0005). The path is confirmed
+        against the shipped bundle; what MESRS stores and returns is inferred.
+      parameters:
+        - $ref: '#/components/parameters/diaId'
+        - $ref: '#/components/parameters/moduleId'
+        - $ref: '#/components/parameters/motif'
+      x-evidence: inferred
+      responses:
+        '200':
+          description: Appeal recorded
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UnverifiedPayload'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/infos/noteCC/dia/{diaId}/{moduleId}/recours/{motif}:
+    post:
+      tags: [appeals]
+      operationId: appealAssessmentGrade
+      summary: Appeal a continuous-assessment grade
+      description: Same `motif` caveat as the exam appeal.
+      parameters:
+        - $ref: '#/components/parameters/diaId'
+        - $ref: '#/components/parameters/moduleId'
+        - $ref: '#/components/parameters/motif'
+      x-evidence: inferred
+      responses:
+        '200':
+          description: Appeal recorded
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UnverifiedPayload'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/infos/bac/{uuid}/quitus:
+    get:
+      tags: [account]
+      operationId: getDischarge
+      summary: Discharge (quitus) status for the five university levels
+      description: Answers an array of at most one row; the client reads its first element. Replaced
+        the legacy `quittance.mesrs.dz` call (ADR 0007). The `sit_*` spelling was confirmed in the
+        2.5.0 bundle; the legacy web's `quitusDept`/`quitusBac` fields do not exist.
+      parameters:
+        - $ref: '#/components/parameters/studentUuid'
+      x-evidence: verified
+      responses:
+        '200':
+          description: Discharge statuses, at most one row
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 1
+                items: {$ref: '#/components/schemas/Discharge'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/infos/bac/{uuid}/absences:
+    get:
+      tags: [account]
+      operationId: listAbsences
+      summary: Recorded absences
+      description: The only capture is `[]`; the non-empty row shape is unknown.
+      parameters:
+        - $ref: '#/components/parameters/studentUuid'
+      x-evidence: verified
+      responses:
+        '200':
+          description: Absences; empty array observed, row shape not captured
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UnverifiedRows'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/infos/bac/{uuid}/exclusions:
+    get:
+      tags: [account]
+      operationId: listExclusions
+      summary: Exclusions (forfeited modules or exams)
+      description: The only capture is `[]`; the non-empty row shape is unknown.
+      parameters:
+        - $ref: '#/components/parameters/studentUuid'
+      x-evidence: verified
+      responses:
+        '200':
+          description: Exclusions; empty array observed, row shape not captured
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UnverifiedRows'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/infos/bac/{uuid}/conges:
+    get:
+      tags: [account]
+      operationId: getAcademicLeave
+      summary: Academic leave (conge academique) status
+      description: The only capture is `[]`; the non-empty row shape is unknown.
+      parameters:
+        - $ref: '#/components/parameters/studentUuid'
+      x-evidence: verified
+      responses:
+        '200':
+          description: Leave; empty array observed, row shape not captured
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UnverifiedRows'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/infos/dettes/{uuid}:
+    get:
+      tags: [account]
+      operationId: listDebts
+      summary: Outstanding fees
+      parameters:
+        - $ref: '#/components/parameters/studentUuid'
+      x-evidence: verified
+      responses:
+        '200':
+          description: Debts; shape not captured
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UnverifiedPayload'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/infos/demandeTransport/{uuid}/{diaId}:
+    get:
+      tags: [services]
+      operationId: getTransportRequest
+      summary: Bus transport request for an enrollment
+      description: Returns no object at all when the student has no request; the only field the
+        official app reads is `transportPayed`, its gate for the bus feature.
+      parameters:
+        - $ref: '#/components/parameters/studentUuid'
+        - $ref: '#/components/parameters/diaId'
+      x-evidence: verified
+      responses:
+        '200':
+          description: Transport request, absent when none
+          content:
+            application/json:
+              schema:
+                type: ['object', 'null']
+                properties:
+                  dateDemandeTransport: {type: string}
+                  dateExpirationCardSetram: {type: ['string', 'null']}
+                  id: {type: integer}
+                  qrCodeCardSetram: {type: ['string', 'null']}
+                  transportPayed: {type: ['boolean', 'null']}
+                additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/infos/getCardeTransportSetram/{uuid}/{diaId}:
+    get:
+      tags: [services]
+      operationId: getSetramCard
+      summary: SETRAM transport card for an enrollment
+      description: Path keeps the upstream typo `Carde`. Shape inferred from the transport request.
+      parameters:
+        - $ref: '#/components/parameters/studentUuid'
+        - $ref: '#/components/parameters/diaId'
+      x-evidence: inferred
+      responses:
+        '200':
+          description: Card
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UnverifiedPayload'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/infos/wilayaInscription/{diaId}:
+    get:
+      tags: [services]
+      operationId: getRegistrationWilaya
+      summary: Wilaya of registration for an enrollment
+      description: A bare JSON string (the wilaya code), not an object; the only capture is a 4-byte
+        JSON string.
+      parameters:
+        - $ref: '#/components/parameters/diaId'
+      x-evidence: verified
+      responses:
+        '200':
+          description: Wilaya code as a JSON string
+          content:
+            application/json:
+              schema:
+                type: ['string', 'null']
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/infos/bac/{uuid}/demandesHebregement:
+    get:
+      tags: [services]
+      operationId: listAccommodationRequests
+      summary: University residence history
+      parameters:
+        - $ref: '#/components/parameters/studentUuid'
+      x-evidence: verified
+      responses:
+        '200':
+          description: Residences; a null response means none
+          content:
+            application/json:
+              schema:
+                type: ['array', 'null']
+                items: {$ref: '#/components/schemas/Accommodation'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/infos/bannerInformations:
+    get:
+      tags: [services]
+      operationId: listBanners
+      summary: Home-screen announcements
+      description: Captured as an array of at most one row with nine keys.
+      x-evidence: verified
+      responses:
+        '200':
+          description: Announcements
+          content:
+            application/json:
+              schema:
+                type: ['array', 'null']
+                items: {$ref: '#/components/schemas/BannerInformation'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+components:
+  securitySchemes:
+    mesrsToken:
+      type: apiKey
+      in: header
+      name: authorization
+      description: Raw JWT. No `Bearer` prefix. Stored in a `__Host-` HttpOnly cookie on web and
+        in the phone's secure store on mobile; never read by app code (ADR 0003).
+  parameters:
+    studentUuid:
+      name: uuid
+      in: path
+      required: true
+      description: The student's login uuid, not the enrollment uuid.
+      schema: {type: string, format: uuid}
+    diaId:
+      name: diaId
+      in: path
+      required: true
+      description: '`dia.id` — the numeric enrollment id. The enrollment also has a `uuid`, which is
+        what the QR payload uses, so the two must not be interchangeable.'
+      schema: {type: integer}
+    etablissementId:
+      name: etablissementId
+      in: path
+      required: true
+      description: '`dia.etablissementId` — the establishment of an enrollment.'
+      schema: {type: integer}
+    yearId:
+      name: yearId
+      in: path
+      required: true
+      description: Academic year id (`AnneeAcademiqueEncours.id`).
+      schema: {type: integer}
+    niveauId:
+      name: niveauId
+      in: path
+      required: true
+      schema: {type: integer}
+    offerId:
+      name: ouvertureOffreFormationId
+      in: path
+      required: true
+      description: Program-offer opening id, on the enrollment.
+      schema: {type: integer}
+    moduleId:
+      name: moduleId
+      in: path
+      required: true
+      description: Module (`rattachementMcId` on a grade row).
+      schema: {type: integer}
+    motif:
+      name: motif
+      in: path
+      required: true
+      description: One of the two fixed French labels the official app ships, sent with the trailing
+        space removed and URL-encoded once (ADR 0005). The label never changes with the student's
+        language.
+      schema:
+        type: string
+        enum:
+          - Absence de la note de l'examen
+          - erreur de notation
+      examples:
+        missingGrade: {value: Absence de la note de l'examen}
+        markingError: {value: erreur de notation}
+  responses:
+    MissingToken:
+      description: |
+        No `authorization` header at all. A malformed token does not land here: it gets `401`
+        (verified 2026-10-28). `text/plain`, publicly cacheable upstream for an hour. Never
+        treated as a session end.
+      content:
+        text/plain:
+          schema: {type: string}
+          example: missing or malformed JWT
+    Unauthorized:
+      description: |
+        The session ended: the token is malformed, unsigned or expired, and the server does not
+        say which. The only status that signs a student out.
+      content:
+        text/plain:
+          schema: {type: string}
+          example: Invalid or expired JWT
+    Forbidden:
+      description: |
+        Wrong credentials at login, or "forbidden / no data" on a data endpoint. Never a session end.
+      content:
+        text/plain:
+          schema: {type: string}
+  schemas:
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username: {type: string, description: Matricule}
+        password: {type: string}
+        mfaKey:
+          type: string
+          pattern: '^[0-9]{6}$'
+          description: TOTP code; required only when the account has MFA enabled.
+    LoginResponse:
+      type: object
+      required: [token, uuid]
+      properties:
+        token: {type: string, description: 'HS256 JWT; 24 h lifetime; no refresh'}
+        uuid: {type: string, format: uuid}
+        userId: {type: integer}
+        idIndividu: {type: integer}
+        etablissementId: {type: integer}
+        userName: {type: string}
+        expirationDate: {type: string, format: date-time, description: Never read by the official app}
+      additionalProperties: true
+    MfaStatusRequest:
+      type: object
+      required: [username]
+      properties:
+        username: {type: string}
+    MfaStatusResponse:
+      type: object
+      required: [mfaEnable]
+      properties:
+        mfaEnable: {type: boolean}
+    MfaGenerateResponse:
+      type: object
+      required: [secret]
+      properties:
+        secret: {type: string, description: 'TOTP secret, shown as a QR code'}
+      additionalProperties: true
+    MfaEnableRequest:
+      type: object
+      required: [mfaKey, secret]
+      properties:
+        mfaKey: {type: string, pattern: '^[0-9]{6}$'}
+        secret: {type: string}
+    MfaEnableResponse:
+      type: object
+      required: [valid]
+      properties:
+        valid: {type: boolean}
+        token: {type: string, description: Replacement Credential when present}
+      additionalProperties: true
+    MfaDisableRequest:
+      type: object
+      required: [mfaKey]
+      properties:
+        mfaKey: {type: string, pattern: '^[0-9]{6}$'}
+    MfaDisableResponse:
+      type: object
+      required: [valid]
+      properties:
+        valid: {type: boolean}
+    Configuration:
+      type: object
+      description: |
+        Pre-auth flags. The captured body is flat: fourteen `option*` booleans plus `newsPageUrl`,
+        `ttl` and four `urlApi*` strings. The official app reads `urlApiProgres`, `urlApiResto` and
+        `urlApiOnou` as runtime origin overrides; Progres ignores them and keeps its fixed upstream
+        host (ADR 0007). Property types and the remaining names are not captured, so this schema
+        stays permissive.
+      additionalProperties: true
+    AcademicYear:
+      type: object
+      required: [id, code]
+      properties:
+        id: {type: integer}
+        code: {type: string, example: '2025-2026'}
+      additionalProperties: true
+    Individu:
+      type: object
+      properties:
+        id: {type: integer}
+        dateNaissance: {type: string}
+        lieuNaissance: {type: string}
+        lieuNaissanceArabe: {type: string}
+        nomArabe: {type: string}
+        nomLatin: {type: string}
+        nss: {type: string}
+        prenomArabe: {type: string}
+        prenomLatin: {type: string}
+        accepter_cgu: {type: boolean}
+      additionalProperties: true
+    Dia:
+      type: object
+      description: One enrollment. Latin labels use the `Lt` suffix, Arabic `Ar`, French `Fr`.
+      properties:
+        id: {type: integer}
+        uuid: {type: string, format: uuid, description: Used by the QR payload; never swapped with `id`}
+        anneeAcademiqueCode: {type: string}
+        etablissementId: {type: integer}
+        numeroInscription: {type: string, description: The registration number printed on the student card}
+        situationId: {type: integer}
+        niveauId: {type: integer}
+        niveauLibelleLongAr: {type: string}
+        niveauLibelleLongLt: {type: string}
+        ouvertureOffreFormationId: {type: integer}
+        refLibelleCycle: {type: string}
+        refLibelleCycleAr: {type: string}
+        llEtablissementArabe: {type: string}
+        llEtablissementLatin: {type: string}
+        ofLlDomaine: {type: string}
+        ofLlDomaineArabe: {type: string}
+        ofLlFiliere: {type: string}
+        ofLlFiliereArabe: {type: string}
+        ofLlSpecialite: {type: ['string', 'null']}
+        ofLlSpecialiteArabe: {type: ['string', 'null']}
+      additionalProperties: true
+    Period:
+      type: object
+      properties:
+        id: {type: integer}
+        code: {type: string}
+        rang: {type: integer}
+        libelleLongAr: {type: string}
+        libelleLongLt: {type: string}
+        libelleLongArCycle: {type: string}
+        libelleLongArNiveau: {type: string}
+        libelleLongFrCycle: {type: string}
+        libelleLongFrNiveau: {type: string}
+      additionalProperties: true
+    Group:
+      type: object
+      properties:
+        id: {type: integer}
+        nomGroupePedagogique: {type: string}
+        nomSection: {type: string}
+        periodeId: {type: integer}
+        periodeLibelleLongLt: {type: string}
+      additionalProperties: true
+    SubjectSchedule:
+      type: object
+      properties:
+        id: {type: integer}
+        apCode: {type: string}
+        day: {type: integer, description: 0 = Sunday}
+        hourlyRangeStart: {type: string}
+        hourlyRangeEnd: {type: string}
+        locationDesignation: {type: ['string', 'null']}
+        mcLibelleAr: {type: string}
+        mcLibelleFr: {type: string}
+        periodeLibelleAr: {type: string}
+        periodeLibelleFr: {type: string}
+        anneeAcademiqueCode: {type: string}
+      additionalProperties: true
+    Exam:
+      type: object
+      properties:
+        dateExamen: {type: string}
+        duree: {type: integer}
+        heureDebut: {type: string}
+        libellePeriode: {type: string}
+        libellePeriodeAr: {type: string}
+        libelleSalle: {type: ['string', 'null']}
+        mcLibelleAr: {type: string}
+        mcLibelleFr: {type: string}
+        typeSession: {type: string}
+      additionalProperties: true
+    Coefficient:
+      type: object
+      properties:
+        coefficientControleContinu: {type: number}
+        coefficientControleIntermediaire: {type: number}
+        coefficientExamen: {type: number}
+        mcLibelleAr: {type: string}
+        mcLibelleFr: {type: string}
+        periodeLibelleAr: {type: string}
+        periodeLibelleFr: {type: string}
+        anneeAcademiqueCode: {type: string}
+      additionalProperties: true
+    NoteExamen:
+      type: object
+      description: |
+        Exam-grade row. `libellePeriode` is absent from every captured row, so the period label is
+        resolved from `idPeriode` through the level's `periodes` list. Both `recoursDemande` and
+        `recoursAccorde` were present on all captured rows (ADR 0005).
+      properties:
+        id: {type: integer}
+        id_dia: {type: integer}
+        idPeriode: {type: integer}
+        planningSessionId: {type: integer}
+        planningSessionIntitule: {type: string}
+        rattachementMcId: {type: integer}
+        rattachementMcCoefficient: {type: number}
+        mcLibelleAr: {type: string}
+        mcLibelleFr: {type: string}
+        noteExamen: {type: ['number', 'null']}
+        autorisationDemandeRecours: {type: boolean}
+        recoursDemande: {type: ['boolean', 'null']}
+        recoursAccorde: {type: ['boolean', 'null']}
+        dateDebutDepotRecours: {type: ['string', 'null']}
+        dateLimiteDepotRecours: {type: ['string', 'null']}
+      additionalProperties: true
+    NoteCc:
+      type: object
+      description: |
+        Continuous-assessment row. `llPeriode`/`llPeriodeAr` carry the period label; there is no
+        `idPeriode`. Both `recoursDemande` and `recoursAccorde` were present on all captured rows.
+      properties:
+        id: {type: integer}
+        id_dia: {type: integer}
+        apCode: {type: string}
+        llPeriode: {type: string}
+        llPeriodeAr: {type: string}
+        rattachementMcMcLibelleAr: {type: string}
+        rattachementMcMcLibelleFr: {type: string}
+        note: {type: ['number', 'null']}
+        absent: {type: ['boolean', 'null']}
+        observation: {type: ['string', 'null']}
+        autorisationDemandeRecours: {type: boolean}
+        recoursDemande: {type: ['boolean', 'null']}
+        recoursAccorde: {type: ['boolean', 'null']}
+      additionalProperties: true
+    PeriodReport:
+      type: object
+      properties:
+        id: {type: integer}
+        periodeLibelleFr: {type: string}
+        periodeLibelleAr: {type: string}
+        niveauLibelleLongLt: {type: string}
+        niveauLibelleLongAr: {type: string}
+        moyenneSemestre: {type: number}
+        creditAcquis: {type: number}
+        bilanUes:
+          type: array
+          items: {$ref: '#/components/schemas/ReportUnit'}
+      additionalProperties: true
+    ReportUnit:
+      type: object
+      properties:
+        id_bilan_session: {type: integer}
+        ueLibelleFr: {type: string}
+        ueLibelleAr: {type: string}
+        ueNatureLcFr: {type: string}
+        ueNatureLcAr: {type: string}
+        moyenne: {type: number}
+        credit: {type: number}
+        creditAcquis: {type: number}
+        bilanMcs:
+          type: array
+          items: {$ref: '#/components/schemas/ReportModule'}
+      additionalProperties: true
+    ReportModule:
+      type: object
+      properties:
+        id_bilan_ue: {type: integer}
+        mcLibelleFr: {type: string}
+        mcLibelleAr: {type: string}
+        coefficient: {type: number}
+        moyenneGenerale: {type: number}
+        creditObtenu: {type: number}
+      additionalProperties: true
+    AnnualReport:
+      type: object
+      properties:
+        moyenne: {type: number}
+        creditAcquis: {type: number}
+        typeDecisionLibelleFr: {type: string}
+        typeDecisionLibelleAr: {type: string}
+      additionalProperties: true
+    Discharge:
+      type: object
+      description: |
+        One status per level plus a rejection reason per level. The official app reads exactly these
+        keys. Field types are unconfirmed (strings rendered as text in the app; the legacy web model
+        used booleans for the same five levels).
+      properties:
+        sit_dep: {type: [string, boolean, 'null'], description: Department level}
+        sit_bf: {type: [string, boolean, 'null'], description: Faculty level}
+        sit_bc: {type: [string, boolean, 'null'], description: Central library level}
+        sit_ru: {type: [string, boolean, 'null'], description: Residence level}
+        sit_brs: {type: [string, boolean, 'null'], description: Scholarship level}
+        sit_dep_motif_rejet: {type: ['string', 'null']}
+        sit_bf_motif_rejet: {type: ['string', 'null']}
+        sit_bc_motif_rejet: {type: ['string', 'null']}
+        sit_ru_motif_rejet: {type: ['string', 'null']}
+        sit_brs_motif_rejet: {type: ['string', 'null']}
+      additionalProperties: true
+    Accommodation:
+      type: object
+      properties:
+        anneeAcademiqueLibelleFr: {type: string}
+        llPrestataire: {type: string}
+        llResidence: {type: string}
+        pavillonAffecte: {type: ['string', 'null']}
+      additionalProperties: true
+    BannerInformation:
+      type: object
+      description: One home-screen announcement; the nine keys below were captured.
+      properties:
+        id: {type: integer}
+        titleFr: {type: string}
+        titleEn: {type: string}
+        titleAr: {type: string}
+        descriptionFr: {type: string}
+        descriptionEn: {type: string}
+        descriptionAr: {type: string}
+        url: {type: ['string', 'null']}
+        image: {type: ['string', 'null']}
+      additionalProperties: true
+    UnverifiedRows:
+      type: ['array', 'null']
+      description: |
+        The endpoint exists (route and verb verified) and a capture showed an empty array, but the
+        non-empty row shape is not captured. Kept permissive so the contract never invents fields.
+      items:
+        type: object
+        additionalProperties: true
+    UnverifiedPayload:
+      type: ['object', 'null']
+      description: |
+        The endpoint exists (route and verb verified) but its response fields are not captured.
+        Kept permissive so the contract never invents property names; `null` is a captured empty
+        response. Narrow it once a captured payload exists.
+      additionalProperties: true

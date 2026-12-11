@@ -1,0 +1,18 @@
+---
+import { Transport } from '../../components/Transport'
+import Shell from '../../layouts/Shell.astro'
+import { href } from '../../routes'
+import { LOCALES, documentAttributes, messages, type Locale } from '@progres/i18n'
+
+export function getStaticPaths() {
+  return LOCALES.map((locale) => ({ params: { locale } }))
+}
+
+const { locale } = Astro.params as { locale: Locale }
+const { lang, dir } = documentAttributes(locale)
+const copy = messages[locale]
+---
+
+<Shell screen="transport" locale={lang} dir={dir} title={`${copy.transport.title} — ${copy.appName}`}>
+  <Transport client:load locale={locale} signIn={href(locale, 'signIn')} />
+</Shell>

@@ -1,0 +1,18 @@
+---
+import { Hebergement } from '../../components/Hebergement'
+import Shell from '../../layouts/Shell.astro'
+import { href } from '../../routes'
+import { LOCALES, documentAttributes, messages, type Locale } from '@progres/i18n'
+
+export function getStaticPaths() {
+  return LOCALES.map((locale) => ({ params: { locale } }))
+}
+
+const { locale } = Astro.params as { locale: Locale }
+const { lang, dir } = documentAttributes(locale)
+const copy = messages[locale]
+---
+
+<Shell screen="accommodation" locale={lang} dir={dir} title={`${copy.hebergement.title} — ${copy.appName}`}>
+  <Hebergement client:load locale={locale} signIn={href(locale, 'signIn')} />
+</Shell>

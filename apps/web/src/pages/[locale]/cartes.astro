@@ -1,0 +1,20 @@
+---
+import { Cartes } from '../../components/Cartes'
+import Shell from '../../layouts/Shell.astro'
+import { href } from '../../routes'
+import { cartesCss, compactCss, printCardCss } from '../../styles/theme'
+import { LOCALES, documentAttributes, messages, type Locale } from '@progres/i18n'
+
+export function getStaticPaths() {
+  return LOCALES.map((locale) => ({ params: { locale } }))
+}
+
+const { locale } = Astro.params as { locale: Locale }
+const { lang, dir } = documentAttributes(locale)
+const copy = messages[locale]
+---
+
+<Shell screen="cards" locale={lang} dir={dir} title={`${copy.destinations.cards} — ${copy.appName}`}>
+  <style is:global set:html={compactCss(cartesCss + printCardCss)}></style>
+  <Cartes client:load locale={locale} signIn={href(locale, 'signIn')} />
+</Shell>

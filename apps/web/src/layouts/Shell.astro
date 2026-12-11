@@ -1,0 +1,138 @@
+---
+import { LOCALES, messages } from '@progres/i18n'
+import { UpdatePrompt } from '../components/UpdatePrompt'
+import { Wordmark } from '../components/Wordmark'
+import { CREST_ASSETS } from '../crest'
+import { Icon, type IconName } from '../icons'
+import { MESSAGES_ELEMENT_ID, catalogJson, catalogJsonWithout } from '../copy'
+import { destinationLinks, destinationOf, type Destination } from '../navigation'
+import { href, type ScreenName } from '../routes'
+import { guardsSession, signedOutRedirectScript } from '../session/headGuard'
+import {
+  academicCss,
+  baseCss,
+  compactCss,
+  gateCss,
+  screenFrameCss,
+  shellNavCss,
+  shipsAcademicCss,
+  shipsGateCss,
+  stateCss,
+  timetableCss,
+  updatePromptCss,
+} from '../styles/theme'
+import type { Locale } from '@progres/i18n'
+
+interface Props {
+  locale: Locale
+  dir: 'ltr' | 'rtl'
+  title: string
+  /** The screen this page renders; it decides which of the four destinations is current. */
+  screen?: ScreenName
+}
+
+const { locale, dir, title, screen = 'home' } = Astro.props
+const active = destinationOf(screen)
+const links = destinationLinks(locale, active)
+const copy = messages[locale]
+// The phone bar draws each destination's icon above its name; the header navigation hides them.
+const icons: Record<Destination, IconName> = {
+  home: 'house',
+  timetable: 'calendar-days',
+  notes: 'notebook-pen',
+  cards: 'qr-code',
+}
+const CARRY_QUERY_SCRIPT =
+  "(function(){var q=location.search+location.hash;if(!q)return;document.querySelectorAll('.lang-switch a').forEach(function(a){a.href=a.getAttribute('href').split(/[?#]/)[0]+q})})()"
+const LOCALE_LABELS: Record<Locale, string> = { ar: 'العربية', fr: 'FR', en: 'EN' }
+// Every page but Connexion leaves for Connexion before it paints when no live Session is stored.
+const guard = guardsSession(screen) ? signedOutRedirectScript(href(locale, 'signIn')) : null
+---
+
+<!doctype html>
+<html lang={locale} dir={dir}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    {guard === null ? null : <script is:inline data-session-guard set:html={guard}></script>}
+    <title>{title}</title>
+    <meta name="description" content={copy.ministry} />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="icon" href={CREST_ASSETS.favicon.href} type="image/png" />
+    <link rel="stylesheet" href="/print.css" media="print" />
+    <style is:global set:html={compactCss(baseCss)}></style>
+    <style is:global set:html={compactCss(screenFrameCss)}></style>
+    {shipsGateCss(screen) ? (
+      <style is:global set:html={compactCss(gateCss)}></style>
+    ) : null}
+    {shipsGateCss(screen) ? (
+      <style is:global set:html={compactCss(stateCss)}></style>
+    ) : null}
+    {shipsAcademicCss(screen) ? (
+      <style is:global set:html={compactCss(academicCss)}></style>
+    ) : null}
+    {screen === 'timetable' ? (
+      <style is:global set:html={compactCss(timetableCss)}></style>
+    ) : null}
+    <style is:global set:html={compactCss(shellNavCss)}></style>
+    <style is:global set:html={compactCss(updatePromptCss)}></style>
+    {/* This page's catalog alone: the islands read it instead of bundling every locale. */}
+    <script
+      is:inline
+      type="application/json"
+      id={MESSAGES_ELEMENT_ID}
+      data-locale={locale}
+      set:html={screen === 'signIn' ? catalogJson(locale) : catalogJsonWithout(locale, ['signIn'])}
+    ></script>
+  </head>
+  <body>
+    {/* Connexion draws its own masthead inside the island, beside the glass partition. */}
+    {screen === 'signIn' ? null : (
+      <header class="masthead">
+        <div class="masthead-inner">
+          {/* The terms are accepted outside the shell, under the ministry's name. */}
+          <Wordmark locale={locale} ministry={screen === 'terms'} />
+          {active === null ? null : (
+            <nav aria-label={copy.nav.label}>
+              {links.map((link) => (
+                <a href={link.href} aria-current={link.current ? 'page' : undefined}>
+                  <Icon name={icons[link.destination]} />
+                  {link.short === link.label ? (
+                    <span>{link.label}</span>
+                  ) : (
+                    <>
+                      <span class="nav-long">{link.label}</span>
+                      <span class="nav-short" aria-hidden="true">{link.short}</span>
+                    </>
+                  )}
+                </a>
+              ))}
+            </nav>
+          )}
+          <div class="lang-switch" role="group" aria-label={copy.profil.language}>
+            {LOCALES.map((loc) => (
+              <a
+                href={href(loc, screen)}
+                hreflang={loc}
+                lang={loc}
+                aria-current={loc === locale ? 'true' : undefined}
+              >
+                {LOCALE_LABELS[loc]}
+              </a>
+            ))}
+          </div>
+          {/* The links are static, so the query that picks a record (notes-detail?module=…) is
+              copied onto them here, or switching language would drop it. */}
+          <script is:inline set:html={CARRY_QUERY_SCRIPT}></script>
+        </div>
+      </header>
+    )}
+    <slot />
+    <UpdatePrompt client:load locale={locale} />
+  </body>
+</html>

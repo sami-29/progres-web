@@ -1,0 +1,25 @@
+---
+import { Accueil } from '../../components/Accueil'
+import { SERVICE_GROUPS, ServiceGroups } from '../../components/ServiceGroups'
+import Shell from '../../layouts/Shell.astro'
+import { href } from '../../routes'
+import { accueilCss, compactCss } from '../../styles/theme'
+import { LOCALES, documentAttributes, messages, type Locale } from '@progres/i18n'
+
+export function getStaticPaths() {
+  return LOCALES.map((locale) => ({ params: { locale } }))
+}
+
+const { locale } = Astro.params as { locale: Locale }
+const { lang, dir } = documentAttributes(locale)
+const copy = messages[locale]
+---
+
+<Shell screen="home" locale={lang} dir={dir} title={`${copy.destinations.home} — ${copy.appName}`}>
+  <style is:global set:html={compactCss(accueilCss)}></style>
+  <Accueil client:load locale={locale} signIn={href(locale, 'signIn')} />
+  {/* The service rows read nothing, so they are prerendered here, outside the island: no script. */}
+  <div class="home-layout home-services">
+    <ServiceGroups locale={locale} groups={SERVICE_GROUPS} heading="h2" />
+  </div>
+</Shell>

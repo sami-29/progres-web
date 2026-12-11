@@ -1,0 +1,23 @@
+---
+import { Profil } from '../../components/Profil'
+import Shell from '../../layouts/Shell.astro'
+import { href } from '../../routes'
+import { LOCALES, documentAttributes, messages, type Locale } from '@progres/i18n'
+
+export function getStaticPaths() {
+  return LOCALES.map((locale) => ({ params: { locale } }))
+}
+
+const { locale } = Astro.params as { locale: Locale }
+const { lang, dir } = documentAttributes(locale)
+const copy = messages[locale]
+---
+
+<Shell screen="profile" locale={lang} dir={dir} title={`${copy.profil.title} — ${copy.appName}`}>
+  <Profil
+    client:load
+    locale={locale}
+    signIn={href(locale, 'signIn')}
+    twoFactor={href(locale, 'twoFactor')}
+  />
+</Shell>
