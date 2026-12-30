@@ -9,6 +9,8 @@ import {
   type StudentUuid,
 } from '@progres/client'
 import { createStudentKeys } from '@progres/hooks'
+import { ALGIERS_OFFSET_MS } from '@progres/hooks/schedule'
+import type { Locale } from '@progres/i18n'
 import { browserStorage } from '../session/browserStorage'
 import { setDemoMode } from '../session/demoFlag'
 import { DEMO_LATEST_PERIOD } from './demoFacts'
@@ -242,11 +244,33 @@ const TIMETABLE_L2 = [
   makeSession(13, 4, '10:15', '11:45', 'L1', ...BDD, ...TP),
 ]
 
-const EXAMS_L2 = [
-  { dateExamen: '2026-12-09', heureDebut: '09:00', duree: 120, libelleSalle: 'A3', mcLibelleFr: ALGO[0], mcLibelleAr: ALGO[1], libellePeriode: 'Semestre 3', libellePeriodeAr: 'السداسي الثالث', typeSession: 'Normale' },
-  { dateExamen: '2026-12-10', heureDebut: '09:00', duree: 120, libelleSalle: 'A3', mcLibelleFr: BDD[0], mcLibelleAr: BDD[1], libellePeriode: 'Semestre 3', libellePeriodeAr: 'السداسي الثالث', typeSession: 'Normale' },
-  { dateExamen: '2026-12-13', heureDebut: '10:00', duree: 90, libelleSalle: 'A2', mcLibelleFr: ARCHI[0], mcLibelleAr: ARCHI[1], libellePeriode: 'Semestre 3', libellePeriodeAr: 'السداسي الثالث', typeSession: 'Normale' },
-  { dateExamen: '2026-12-14', heureDebut: '14:00', duree: 60, libelleSalle: 'S12', mcLibelleFr: ANGLAIS[0], mcLibelleAr: ANGLAIS[1], libellePeriode: 'Semestre 3', libellePeriodeAr: 'السداسي الثالث', typeSession: 'Normale' },
+const DAY_MS = 24 * 60 * 60 * 1000
+const WEDNESDAY = 3
+/** More than the 24 h a cached answer is served for, so a demo opened again still looks ahead. */
+const EXAM_LEAD_DAYS = 3
+/** Days from the first exam to the announcement's deadline: the Sunday after the last one. */
+const DEADLINE_DAY = 11
+
+/**
+ * The first day of the demo's exam session, as midnight UTC of the Algiers date: the first
+ * Wednesday at least `EXAM_LEAD_DAYS` away. The demo has no season of its own, so its dates are
+ * worked out when it answers.
+ */
+const examSessionStart = (now: number): number => {
+  const today = Math.floor((now + ALGIERS_OFFSET_MS) / DAY_MS) * DAY_MS
+  const earliest = today + EXAM_LEAD_DAYS * DAY_MS
+  return earliest + ((WEDNESDAY - new Date(earliest).getUTCDay() + 7) % 7) * DAY_MS
+}
+
+const examDate = (now: number, dayOfSession: number): string =>
+  new Date(examSessionStart(now) + dayOfSession * DAY_MS).toISOString().slice(0, 10)
+
+/** Wednesday, Thursday, then Sunday and Monday, past the Algerian weekend. */
+const examsL2 = (now: number) => [
+  { dateExamen: examDate(now, 0), heureDebut: '09:00', duree: 120, libelleSalle: 'A3', mcLibelleFr: ALGO[0], mcLibelleAr: ALGO[1], libellePeriode: 'Semestre 3', libellePeriodeAr: 'السداسي الثالث', typeSession: 'Normale' },
+  { dateExamen: examDate(now, 1), heureDebut: '09:00', duree: 120, libelleSalle: 'A3', mcLibelleFr: BDD[0], mcLibelleAr: BDD[1], libellePeriode: 'Semestre 3', libellePeriodeAr: 'السداسي الثالث', typeSession: 'Normale' },
+  { dateExamen: examDate(now, 4), heureDebut: '10:00', duree: 90, libelleSalle: 'A2', mcLibelleFr: ARCHI[0], mcLibelleAr: ARCHI[1], libellePeriode: 'Semestre 3', libellePeriodeAr: 'السداسي الثالث', typeSession: 'Normale' },
+  { dateExamen: examDate(now, 5), heureDebut: '14:00', duree: 60, libelleSalle: 'S12', mcLibelleFr: ANGLAIS[0], mcLibelleAr: ANGLAIS[1], libellePeriode: 'Semestre 3', libellePeriodeAr: 'السداسي الثالث', typeSession: 'Normale' },
 ]
 
 const reportModule = (
@@ -432,17 +456,27 @@ const ACCOMMODATIONS = [
   },
 ]
 
-const BANNERS = [
-  {
-    id: 1,
-    titleFr: 'Dépôt des demandes d’hébergement',
-    titleAr: 'إيداع طلبات الإيواء',
-    descriptionFr: 'Les demandes pour le second semestre sont ouvertes jusqu’au 20 décembre.',
-    descriptionAr: 'طلبات السداسي الثاني مفتوحة إلى غاية 20 ديسمبر.',
-    url: null,
-    image: null,
-  },
-]
+/** The text carries a date worked out now, so its English is here and not in `EN`. */
+const banners = (now: number) => {
+  const deadline = (locale: Locale): string =>
+    new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(
+      examSessionStart(now) + DEADLINE_DAY * DAY_MS,
+    )
+  return [
+    {
+      id: 1,
+      titleFr: 'Dépôt des demandes d’hébergement',
+      titleAr: 'إيداع طلبات الإيواء',
+      descriptionFr:
+        demoLanguage() === 'en'
+          ? `Requests for the second semester are open until ${deadline('en')}.`
+          : `Les demandes pour le second semestre sont ouvertes jusqu’au ${deadline('fr')}.`,
+      descriptionAr: `طلبات السداسي الثاني مفتوحة إلى غاية ${deadline('ar')}.`,
+      url: null,
+      image: null,
+    },
+  ]
+}
 
 /**
  * The demo speaks the language of the page. MESRS sends each label in French and Arabic, so
@@ -502,8 +536,6 @@ const EN: Readonly<Record<string, string>> = {
   'Groupe 2': 'Group 2',
   'Groupe 4': 'Group 4',
   'Dépôt des demandes d’hébergement': 'Accommodation requests are open',
-  'Les demandes pour le second semestre sont ouvertes jusqu’au 20 décembre.':
-    'Requests for the second semester are open until 20 December.',
 }
 
 const AR: Readonly<Record<string, string>> = {
@@ -601,7 +633,7 @@ export const demoFetch: FetchLike = async (input, init) => {
   }
   // Demo shows the ministry crest: the logo route answers an empty string, which the client reads as none.
   if (p.startsWith('/logoEtablissement/')) return jsonResponse('')
-  if (p === '/bannerInformations') return jsonResponse(BANNERS)
+  if (p === '/bannerInformations') return jsonResponse(banners(Date.now()))
   if (/^\/dia\/(\d+)\/groups$/.test(p)) {
     const diaId = extractDiaId(p, /^\/dia\/(\d+)\/groups$/)
     return jsonResponse([
@@ -636,7 +668,7 @@ export const demoFetch: FetchLike = async (input, init) => {
   }
   if (/^\/Examens\/\d+\/niveau\/(\d+)\/examens$/.test(p)) {
     const niveauId = extractDiaId(p, /^\/Examens\/\d+\/niveau\/(\d+)\/examens$/)
-    return jsonResponse(niveauId === 2 ? [] : EXAMS_L2)
+    return jsonResponse(niveauId === 2 ? [] : examsL2(Date.now()))
   }
   if (/\/dias\/(\d+)\/periode\/bilans$/.test(p)) {
     const diaId = extractDiaId(p, /\/dias\/(\d+)\/periode\/bilans$/)
