@@ -189,7 +189,7 @@ export function App() {
   /** The live session's terms decision: the destinations stay unmounted until it is accepted. */
   const [termsAccepted, setTermsAccepted] = useState(false)
   const [, setCacheVersion] = useState(0)
-  // The language is the whole app's: the switch in Profil changes these labels and the root
+  // The language is the whole app's: the choice in Profil or on sign-in changes these labels and the root
   // View's direction in the same tick, with no reload and no RN `forceRTL` restart.
   const [locale, setLocale] = useState<Locale>(DEFAULT_LOCALE)
   const mode = useGuideMode()

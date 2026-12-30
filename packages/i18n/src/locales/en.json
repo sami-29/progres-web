@@ -33,6 +33,7 @@
     "consent": "Send my login to progres.mesrs.dz so this site can load my student record.",
     "consentRequired": "Tick this box to load your record.",
     "privacyNotice": "Built by Sami Bentaleb, not affiliated with MESRS. To reach progres.mesrs.dz, your login passes through Cloudflare and this site's server, which doesn't store it. Only your browser keeps the password, if you stay signed in. Your rights of access, correction, and deletion apply.",
+    "phoneNotice": "Independent app built by Sami Bentaleb, not affiliated with MESRS. Your login goes straight from this phone to progres.mesrs.dz. The app doesn't store your password.",
     "or": "or",
     "code": "Six-digit code",
     "codeHint": "Enter the code from your authenticator app.",

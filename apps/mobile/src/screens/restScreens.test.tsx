@@ -386,6 +386,43 @@ describe('phone sign-in and terms', () => {
     ).toMatch(/sticker-dark\.png$/)
   })
 
+  it.each([
+    ['fr', 'non affiliée au MESRS'],
+    ['en', 'not affiliated with MESRS'],
+    ['ar', 'غير تابع للوزارة'],
+  ] as const)('says in %s that the app is independent and where the login goes', async (locale, independence) => {
+    const client = fakeClient()
+    const tree = await mount(
+      servicesFor(client, locale),
+      <SignInScreen client={client} locale={locale} onSignedIn={() => undefined} />,
+    )
+
+    expect(tree.container.textContent).toContain(independence)
+    expect(tree.container.textContent).toContain('progres.mesrs.dz')
+    // The website's proxy is not on the phone's path.
+    expect(tree.container.textContent).not.toContain('Cloudflare')
+  })
+
+  it('names each language in itself on sign-in, ahead of the form, and marks the current one', async () => {
+    const client = fakeClient()
+    const tree = await mount(
+      servicesFor(client, 'ar'),
+      <SignInScreen client={client} locale="ar" onSignedIn={() => undefined} />,
+    )
+
+    const choices = [...tree.container.querySelectorAll('[role="radio"]')]
+    expect(choices.map((choice) => [choice.textContent, choice.getAttribute('aria-checked')])).toEqual([
+      ['العربية', 'true'],
+      ['Français', 'false'],
+      ['English', 'false'],
+    ])
+    expect(tree.container.querySelector('[role="radiogroup"]')?.getAttribute('aria-label')).toBe(
+      messages.ar.profil.language,
+    )
+    const text = tree.container.textContent ?? ''
+    expect(text.indexOf('English')).toBeLessThan(text.indexOf(messages.ar.signIn.title))
+  })
+
   it('sets the terms and their one action on the field', async () => {
     const client = fakeClient({ getStudent: async () => ({ ...student, termsAccepted: false }) })
     const tree = await mount(

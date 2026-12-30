@@ -7,7 +7,7 @@ import {
   type SessionState,
   type StudentKeys,
 } from '@progres/hooks'
-import { formatDate, LOCALES, interpolate, messages, pickLocalized, type Direction, type Locale } from '@progres/i18n'
+import { formatDate, interpolate, messages, pickLocalized, type Direction, type Locale } from '@progres/i18n'
 import { cachedStudentKeys } from '../cache/savedCopy'
 import type { LanguageSwitch } from '../i18n/locale'
 import { fullName, initialsOf } from './identity'
@@ -49,7 +49,6 @@ export type ProfileModel = {
   readonly photo: string | null
   readonly establishment: string | null
   readonly labels: ProfileLabels
-  readonly languages: readonly { readonly value: Locale; readonly label: string }[]
   /** The entry point only: #46 builds the screen and is blocked on a live capture. */
   readonly twoFactor: {
     readonly label: string
@@ -197,7 +196,6 @@ export function createProfileController(deps: ProfileDeps): ProfileController {
         cancel: self.cancel,
         signingOut: self.signingOut,
       },
-      languages: LOCALES.map((value) => ({ value, label: copy.languages[value] })),
       twoFactor: {
         label: self.twoFactor,
         available: deps.twoFactorAvailable === true,

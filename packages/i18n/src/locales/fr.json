@@ -33,6 +33,7 @@
     "consent": "Envoyer mes identifiants à progres.mesrs.dz pour charger mon dossier étudiant.",
     "consentRequired": "Cochez cette case pour charger votre dossier.",
     "privacyNotice": "Site indépendant créé par Sami Bentaleb, non affilié au MESRS. Pour atteindre progres.mesrs.dz, vos identifiants passent par Cloudflare et par le serveur de ce site, qui ne les enregistre pas. Seul votre navigateur garde le mot de passe, si vous restez connecté. Vos droits d’accès, de rectification et d’effacement s’appliquent.",
+    "phoneNotice": "Application indépendante créée par Sami Bentaleb, non affiliée au MESRS. Vos identifiants vont directement de ce téléphone à progres.mesrs.dz. L’application n’enregistre pas votre mot de passe.",
     "or": "ou",
     "code": "Code à six chiffres",
     "codeHint": "Saisissez le code de votre application d’authentification.",

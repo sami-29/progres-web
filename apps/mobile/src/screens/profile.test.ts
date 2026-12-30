@@ -84,7 +84,6 @@ describe('Profil identity', () => {
     expect(model.initials).toBe('BA')
     expect(model.showInitials).toBe(false)
     expect(model.establishment).toBe('Université d’Alger')
-    expect(model.languages.map((entry) => entry.value)).toEqual(['ar', 'fr', 'en'])
   })
 
   it('shows the initials instead of an absent photo', async () => {
@@ -241,9 +240,6 @@ describe('Profil language switch', () => {
     expect(model.title).toBe(messages.ar.profil.title)
     expect(model.establishment).toBe('جامعة الجزائر')
     expect(model.labels.signOut).toBe(messages.ar.profil.signOut)
-    expect(model.languages.find((entry) => entry.value === 'ar')?.label).toBe(
-      messages.ar.languages.ar,
-    )
     expect(switchable.state()).toEqual({ locale: 'ar', dir: 'rtl' })
     await vi.waitFor(() => expect(store.entries.get('progres-locale')).toBe('ar'))
   })

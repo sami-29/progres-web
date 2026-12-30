@@ -78,7 +78,7 @@ Sixteen screens. States beyond Ready are listed; `L` loading, `Em` empty, `Er` e
 
 | # | Screen | Queries | States | Notes |
 |---|---|---|---|---|
-| 1 | **Sign-in** | `POST mfa/isMfaEnabled`, `POST authentication/v1/` | Idle (matricule) · Checking · Password · Second factor · Submitting · Invalid credentials · Too many attempts · Upstream error · Offline | One route, fields revealed in steps. *Retour* clears the password. No biometric gate, no "forgot password" |
+| 1 | **Sign-in** | `POST mfa/isMfaEnabled`, `POST authentication/v1/` | Idle (matricule) · Checking · Password · Second factor · Submitting · Invalid credentials · Too many attempts · Upstream error · Offline | One route, fields revealed in steps. The language choice is here too, before any account. *Retour* clears the password. No biometric gate, no "forgot password" |
 | 2 | **CGU acceptance** | `individu` (`accepter_cgu`), `POST acceptecgu/{uuid}` | L · Er · Offline (blocked) · Submitting | Blocking, non-dismissible, after sign-in and before Accueil. No skip |
 | 3 | **Accueil** | `bannerInformations`, `dias`, `AnneeAcademiqueEncours` | L · Em (no announcements) · Er (banner only, grid stays) · Ca · SC · G (no enrolment) | Banner failure is non-blocking. Grid groups as above |
 | 4 | **Cartes** | none — cached enrolment only | Ready · SC · G (no enrolment; no hébergement record) | Three QR cards, display-only. No L/Er: nothing to fetch |

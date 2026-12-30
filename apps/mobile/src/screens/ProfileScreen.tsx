@@ -1,10 +1,10 @@
-import { LOCALES, messages } from '@progres/i18n'
 import { useEffect, useMemo, useState } from 'react'
 import { Image, Pressable, View } from 'react-native'
 import { StateError } from '../components/ScreenStates'
 import { Text } from '../components/Text'
 import { useAppServices } from '../appContext'
 import { GuideField, GuidePage, useGuideFrameStyles } from '../components/GuideFrame'
+import { LanguageChoice } from '../components/LanguageChoice'
 import { Notice, SkeletonBlock } from '../components/notices'
 import { createProfileController, type ProfileModel } from '../screens/profile'
 import { radius, space, themedStyles, type } from '../theme'
@@ -49,7 +49,6 @@ export function ProfileScreen() {
     }
   }, [controller])
 
-  const copy = messages[locale]
   // A failed read with nothing held shows the cause alone, never an identity MESRS did not send.
   const identified = model.state !== 'loading' && !(model.state === 'error' && model.name === null)
 
@@ -121,25 +120,7 @@ export function ProfileScreen() {
           <View style={guide.rule} />
           <View style={styles.fact}>
             <Text style={guide.muted}>{model.labels.language}</Text>
-            <View style={styles.languages} accessibilityRole="radiogroup">
-              {LOCALES.map((value) => {
-                const active = model.locale === value
-                return (
-                  <Pressable
-                    key={value}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: active }}
-                    onPress={() => controller.changeLanguage(value)}
-                    style={[styles.language, active ? styles.languageActive : null]}
-                  >
-                    <Text style={[styles.languageLabel, active ? styles.languageLabelActive : null]}>
-                      {model.languages.find((entry) => entry.value === value)?.label ??
-                        copy.languages[value]}
-                    </Text>
-                  </Pressable>
-                )
-              })}
-            </View>
+            <LanguageChoice locale={model.locale} onChoose={(value) => controller.changeLanguage(value)} />
           </View>
         </View>
 
@@ -222,28 +203,6 @@ const useStyles = themedStyles((colours) => ({
   },
   unavailable: {
     color: colours.secondary,
-  },
-  languages: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: space.xs,
-  },
-  language: {
-    backgroundColor: colours.ground,
-    borderRadius: radius.capsule,
-    justifyContent: 'center',
-    minHeight: space.tap,
-    paddingHorizontal: space.md,
-  },
-  languageActive: {
-    backgroundColor: colours.action,
-  },
-  languageLabel: {
-    ...type.control,
-    color: colours.ink,
-  },
-  languageLabelActive: {
-    color: colours['on-action'],
   },
   signOut: {
     alignItems: 'center',

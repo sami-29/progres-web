@@ -219,6 +219,9 @@ re-run `bilans-periode` and `bilan-annuel` on every load, §5.2).
 | Same tree, universal APK (all four ABIs), pre-shrink build | n/a | not the install unit | 85.01 MB (81.07 MiB) | Same tree with no ABI filter; the x86/x86_64 libraries make it irrelevant to a phone install. |
 | `Intl.PluralRules` polyfill (`@formatjs/intl-pluralrules` 6.3.16, `ar` data) | n/a | +72,956 B APK (22,432,725 → 22,505,681), all in the Hermes bundle | Check Hermes Intl.PluralRules for Arabic… |
 
+Version 2.0.0, measured the same way on 2026-12-30, is **26.70 MB (25.46 MiB)**, 1.70 MB over: the
+fonts and icons of spec #114 and later work came after the row above.
+
 The 25.28 MB is the release APK for one ABI (arm64-v8a), which is the closest APK equivalent of the
 ABI split Play serves from an app bundle. The size settings live in
 `apps/mobile/plugins/withAndroidSize.js` (resource shrinking, R8 full mode, JS bundle compression,

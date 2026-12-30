@@ -53,4 +53,5 @@ printf 'sha256: '
 sha256sum "$apk" | cut -d' ' -f1
 echo
 echo "== largest entries (uncompressed)"
-unzip -l "$apk" | sort -k1,1nr | head -15
+# sed reads to the end; head would close the pipe early and fail the script under pipefail.
+unzip -l "$apk" | sort -k1,1nr | sed -n '1,15p'

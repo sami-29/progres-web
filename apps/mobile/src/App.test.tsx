@@ -32,6 +32,8 @@ import { CURRENT, UUID, identity } from './test/fixtures'
 interface DomElement {
   textContent: string | null
   querySelector(selector: string): DomElement | null
+  querySelectorAll(selector: string): Iterable<DomElement>
+  click(): void
   remove(): void
 }
 
@@ -531,6 +533,32 @@ describe('App shell hosting academic and service screens (#53)', () => {
       expect(mounted.errors).toEqual([])
     } finally {
       await mounted.unmount()
+    }
+  })
+
+  it('lets a student choose the language before signing in, and opens in it the next time', async () => {
+    const first = await mountApp()
+    try {
+      expect(first.container.textContent).toContain(messages.fr.signIn.title)
+
+      const arabic = [...first.container.querySelectorAll('button')].find(
+        (button) => button.textContent === 'العربية',
+      )
+      await act(async () => arabic?.click())
+      await flush()
+
+      expect(first.container.textContent).toContain(messages.ar.signIn.title)
+      expect(first.container.textContent).toContain(messages.ar.signIn.phoneNotice)
+      expect(first.container.textContent).not.toContain(messages.fr.signIn.title)
+    } finally {
+      await first.unmount()
+    }
+
+    const second = await mountApp()
+    try {
+      expect(second.container.textContent).toContain(messages.ar.signIn.title)
+    } finally {
+      await second.unmount()
     }
   })
 

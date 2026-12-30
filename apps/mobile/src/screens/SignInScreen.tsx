@@ -10,6 +10,8 @@ import {
   ScrollView,
   View,
 } from 'react-native'
+import { useAppServices } from '../appContext'
+import { LanguageChoice } from '../components/LanguageChoice'
 import { Text, TextInput } from '../components/Text'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import sticker from '../../assets/sticker.png'
@@ -39,6 +41,7 @@ export function SignInScreen({ client, onSignedIn, locale = DEFAULT_LOCALE }: Pr
   const styles = useStyles()
   const guide = useGuideFrameStyles()
   const mode = useGuideMode()
+  const { language } = useAppServices()
   const catalog = messages[locale].signIn
   const flow = useMemo(() => createSignInFlow(client), [client])
   const [state, setState] = useState<SignInState>(() => flow.state())
@@ -95,6 +98,7 @@ export function SignInScreen({ client, onSignedIn, locale = DEFAULT_LOCALE }: Pr
 
           <View style={guide.content}>
             <View style={[guide.sheet, styles.sheet]}>
+              <LanguageChoice locale={locale} onChoose={(value) => language.choose(value)} />
               <Text style={styles.title}>{catalog.title}</Text>
               <Text style={styles.hint}>{catalog.account}</Text>
 
@@ -181,6 +185,7 @@ export function SignInScreen({ client, onSignedIn, locale = DEFAULT_LOCALE }: Pr
                   {busy ? null : <SecondaryButton label={catalog.back} onPress={back} />}
                 </View>
               ) : null}
+              <Text style={[styles.hint, styles.notice]}>{catalog.phoneNotice}</Text>
             </View>
           </View>
         </ScrollView>
@@ -267,6 +272,7 @@ const useStyles = themedStyles((colours) => ({
   title: {
     ...type.title,
     color: colours.ink,
+    marginTop: space.sm,
   },
   field: {
     gap: space.xs,
@@ -290,6 +296,9 @@ const useStyles = themedStyles((colours) => ({
   hint: {
     ...type.small,
     color: colours.secondary,
+  },
+  notice: {
+    marginTop: space.md,
   },
   failure: {
     ...type.label,

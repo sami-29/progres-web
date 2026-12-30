@@ -187,6 +187,50 @@ describe('Arabic text width on Android', () => {
   })
 })
 
+describe('the Android release', () => {
+  const { expo } = JSON.parse(readFileSync(join(mobileRoot, 'app.json'), 'utf8')) as {
+    expo: { version: string; plugins: unknown[]; android: { versionCode?: number } }
+  }
+
+  it('carries a real version and the number Android orders updates by', () => {
+    expect(expo.version).toMatch(/^[1-9]\d*\.\d+\.\d+$/)
+    expect(expo.android.versionCode).toBeGreaterThanOrEqual(1)
+  })
+
+  it('signs with the release key when one is given, and leaves the debug build alone', () => {
+    expect(expo.plugins).toContain('./plugins/withReleaseSigning')
+    const { signRelease } = require(join(mobileRoot, 'plugins/withReleaseSigning.js')) as {
+      readonly signRelease: (gradle: string) => string
+    }
+    const generated = `android {
+    signingConfigs {
+        debug {
+            storeFile file('debug.keystore')
+        }
+    }
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
+        release {
+            // see https://reactnative.dev/docs/signed-apk-android.
+            signingConfig signingConfigs.debug
+            minifyEnabled enableMinifyInReleaseBuilds
+        }
+    }
+}
+`
+    const signed = signRelease(generated)
+    const buildTypes = signed.slice(signed.indexOf('buildTypes {'))
+    const [debug, release] = buildTypes.split('release {')
+    expect(debug).toContain('signingConfig signingConfigs.debug')
+    expect(release).toContain('signingConfigs.release')
+    expect(signed).toContain('PROGRES_SIGNING')
+    expect(signRelease(signed)).toBe(signed)
+    expect(() => signRelease('android {}')).toThrow(/build\.gradle/)
+  })
+})
+
 describe('StudentCard image layout on Android', () => {
   it('overrides the card ground intrinsic 1012x638 size so the card background fills the card instead of clipping to its white corner', () => {
     hookCursor.reset()
