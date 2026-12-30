@@ -48,7 +48,8 @@
     "demoTitle": "Voir l’app avant de vous connecter",
     "demoBody": "Parcourez les cours, les notes et les cartes d’une étudiante fictive.",
     "enteringDemo": "Ouverture de la démo…",
-    "source": "Lire le code source"
+    "source": "Lire le code source",
+    "android": "Télécharger l’application Android"
   },
   "demo": {
     "banner": "Mode démo (données fictives)",

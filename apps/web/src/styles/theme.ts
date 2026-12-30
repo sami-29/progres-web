@@ -283,6 +283,7 @@ button.primary:disabled { background: var(--disabled); color: var(--secondary); 
   color: var(--secondary); font-size: 14px; font-weight: 700;
   text-decoration: underline; text-underline-offset: 3px;
 }
+.source-link + .source-link { margin-block-start: -${guideSpacing.sm}px; }
 .source-link:hover { color: var(--ink); }
 /* Too narrow for two columns: the task, the form, then the demo, in reading order. */
 @media (max-width: 900px) {

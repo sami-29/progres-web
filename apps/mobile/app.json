@@ -2,7 +2,7 @@
   "expo": {
     "name": "Progres",
     "slug": "progres",
-    "version": "2.0.0",
+    "version": "2.0.1",
     "icon": "./assets/sticker-icon.png",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
@@ -21,8 +21,13 @@
     ],
     "android": {
       "package": "dz.progres.app",
-      "versionCode": 1,
+      "versionCode": 2,
       "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/sticker-adaptive.png",
         "backgroundColor": "#ecf3f6"

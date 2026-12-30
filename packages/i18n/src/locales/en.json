@@ -48,7 +48,8 @@
     "demoTitle": "See the app before you sign in",
     "demoBody": "Browse the classes, grades and cards of a made-up student.",
     "enteringDemo": "Opening demo…",
-    "source": "Read the source code"
+    "source": "Read the source code",
+    "android": "Get the Android app"
   },
   "demo": {
     "banner": "Demo mode (sample data)",

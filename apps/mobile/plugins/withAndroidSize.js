@@ -4,6 +4,9 @@
  * in the generated file. They do not change app behaviour: R8 and resource shrinking remove
  * unused Java/resources, the bundle compression trades a little startup CPU for APK bytes, and
  * the app renders neither GIF nor WebP, so Fresco's codecs for them are not packaged.
+ * `expo.useLegacyPackaging` compresses the native `.so` libraries inside the APK so the download
+ * shrinks; the cost is that Android unpacks those libraries on install, so the app takes more
+ * room on the phone.
  */
 const { withGradleProperties } = require('expo/config-plugins')
 
@@ -14,6 +17,7 @@ const PROPERTIES = {
   'android.enableBundleCompression': 'true',
   'expo.gif.enabled': 'false',
   'expo.webp.enabled': 'false',
+  'expo.useLegacyPackaging': 'true',
 }
 
 module.exports = function withAndroidSize(config) {

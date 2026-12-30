@@ -22,6 +22,7 @@ import {
 import { LOGOUT_PATH, LOGOUT_PENDING_KEY } from '../session/webSession'
 import { signInCss } from '../styles/theme'
 import {
+  ANDROID_URL,
   LOGOUT_WAIT_LIMIT_MS,
   SOURCE_URL,
   SignIn,
@@ -160,6 +161,31 @@ describe('SignIn', () => {
       // A password page sends the reader away on purpose: the new tab must not reach this one.
       expect(link.getAttribute('target')).toBe('_blank')
       expect(link.getAttribute('rel')).toBe('noopener noreferrer')
+      unmount()
+    }
+  })
+
+  it('offers the Android app release link beside the source link in every language', () => {
+    const expectedLabels: Record<(typeof LOCALES)[number], string> = {
+      fr: 'Télécharger l’application Android',
+      en: 'Get the Android app',
+      ar: 'حمّل تطبيق أندرويد',
+    }
+    const releaseUrl = 'https://github.com/sami-29/progres-web/releases/latest'
+    expect(ANDROID_URL).toBe(releaseUrl)
+
+    for (const locale of LOCALES) {
+      const { unmount } = renderScreen({ locale })
+      const source = screen.getByRole('link', { name: labels(locale).source }) as HTMLAnchorElement
+      const android = screen.getByRole('link', { name: expectedLabels[locale] }) as HTMLAnchorElement
+
+      expect(android.getAttribute('href')).toBe(releaseUrl)
+      expect(android.getAttribute('target')).toBe('_blank')
+      expect(android.getAttribute('rel')).toBe('noopener noreferrer')
+      expect(android.getAttribute('data-action')).toBe('android')
+      expect(android.className).toBe(source.className)
+      expect(source.getAttribute('data-action')).toBe('source')
+      expect(source.nextElementSibling).toBe(android)
       unmount()
     }
   })
@@ -819,10 +845,11 @@ describe('SignIn', () => {
 
   it('offers no forgotten-password link and no biometric prompt', () => {
     const { container } = renderScreen()
-    // The source-code link is the one way off this screen, and it never leads to a recovery
-    // flow the app cannot actually run: recovery is not a thing MESRS offers the app.
+    // The source-code and Android release links are the only ways off this screen, and neither
+    // leads to a recovery flow the app cannot actually run: recovery is not a thing MESRS offers.
     expect([...container.querySelectorAll('main a')].map((link) => link.getAttribute('href'))).toEqual([
       SOURCE_URL,
+      ANDROID_URL,
     ])
     expect(screen.queryByText(/oubli/i)).toBeNull()
     expect(screen.queryByText(/biom/i)).toBeNull()

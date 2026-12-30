@@ -222,6 +222,12 @@ re-run `bilans-periode` and `bilan-annuel` on every load, §5.2).
 Version 2.0.0, measured the same way on 2026-12-30, is **26.70 MB (25.46 MiB)**, 1.70 MB over: the
 fonts and icons of spec #114 and later work came after the row above.
 
+Version 2.0.1, measured the same way on the same day, is **12.81 MB (12.21 MiB)**, 12.19 MB under the
+budget. The app is the same; its native libraries are now compressed inside the APK
+(`expo.useLegacyPackaging`). Android unpacks them when it installs the app, so the download is half
+the size and the installed app takes more room than before. The paragraph below is about the builds
+before 2.0.1.
+
 The 25.28 MB is the release APK for one ABI (arm64-v8a), which is the closest APK equivalent of the
 ABI split Play serves from an app bundle. The size settings live in
 `apps/mobile/plugins/withAndroidSize.js` (resource shrinking, R8 full mode, JS bundle compression,

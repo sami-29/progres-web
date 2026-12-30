@@ -6,6 +6,10 @@ Try the web app without signing in at [progres.samibentaleb.com](https://progres
 
 Not affiliated with MESRS.
 
+## Android app
+
+Download the APK from the [latest GitHub release](https://github.com/sami-29/progres-web/releases/latest). It requires Android 7 or later and runs on 64-bit phones only. The app does not update itself; download a newer release from the same page to update.
+
 ## How it works
 
 ```

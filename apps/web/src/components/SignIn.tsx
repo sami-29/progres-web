@@ -126,6 +126,9 @@ export const signInClasses = {
 /** The public repository, so anyone reading the sign-in page can check the code it runs. */
 export const SOURCE_URL = 'https://github.com/sami-29/progres-web'
 
+/** The latest Android release page on GitHub, never a versioned file. */
+export const ANDROID_URL = `${SOURCE_URL}/releases/latest`
+
 /**
  * Whether the address carries the session-ended marker a page put there (ADR 0008). The browser's
  * address drops it once read, so a reload or a restore from the cache does not say it again.
@@ -717,6 +720,15 @@ export function SignIn({ locale, next, client, isOnline, onSignedIn, storage, se
                 data-action="source"
               >
                 {copy.source}
+              </a>
+              <a
+                class={signInClasses.source}
+                href={ANDROID_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-action="android"
+              >
+                {copy.android}
               </a>
             </form>
           </div>

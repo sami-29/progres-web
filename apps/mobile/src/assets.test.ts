@@ -189,12 +189,68 @@ describe('Arabic text width on Android', () => {
 
 describe('the Android release', () => {
   const { expo } = JSON.parse(readFileSync(join(mobileRoot, 'app.json'), 'utf8')) as {
-    expo: { version: string; plugins: unknown[]; android: { versionCode?: number } }
+    expo: {
+      version: string
+      plugins: unknown[]
+      android: { versionCode?: number; blockedPermissions?: string[] }
+    }
   }
 
   it('carries a real version and the number Android orders updates by', () => {
     expect(expo.version).toMatch(/^[1-9]\d*\.\d+\.\d+$/)
     expect(expo.android.versionCode).toBeGreaterThanOrEqual(1)
+  })
+
+  it('blocks the three unused permissions Expo templates add to Android', () => {
+    const expected = [
+      'android.permission.READ_EXTERNAL_STORAGE',
+      'android.permission.WRITE_EXTERNAL_STORAGE',
+      'android.permission.SYSTEM_ALERT_WINDOW',
+    ]
+    expect([...(expo.android.blockedPermissions ?? [])].sort()).toEqual([...expected].sort())
+  })
+
+  it('compresses native libraries in the APK via expo.useLegacyPackaging', async () => {
+    expect(expo.plugins).toContain('./plugins/withAndroidSize')
+
+    interface GradleProperty {
+      type: string
+      key?: string
+      value?: string
+    }
+    type GradlePropertiesMod = (config: {
+      name: string
+      slug: string
+      modResults: GradleProperty[]
+    }) => Promise<{ modResults: GradleProperty[] }>
+    type AndroidSizePlugin = (config: { name: string; slug: string }) => {
+      name: string
+      slug: string
+      mods?: { android?: { gradleProperties?: GradlePropertiesMod } }
+    }
+
+    const withAndroidSize = require(join(mobileRoot, 'plugins/withAndroidSize.js')) as AndroidSizePlugin
+    const configured = withAndroidSize({ name: 'Progres', slug: 'progres' })
+    const applyGradleProperties = configured.mods?.android?.gradleProperties
+    expect(applyGradleProperties).toBeTypeOf('function')
+
+    const fresh = await applyGradleProperties!({ ...configured, modResults: [] })
+    expect(fresh.modResults).toContainEqual({
+      type: 'property',
+      key: 'expo.useLegacyPackaging',
+      value: 'true',
+    })
+
+    const updated = await applyGradleProperties!({
+      ...configured,
+      modResults: [{ type: 'property', key: 'expo.useLegacyPackaging', value: 'false' }],
+    })
+    const legacyEntries = updated.modResults.filter(
+      (item) => item.type === 'property' && item.key === 'expo.useLegacyPackaging',
+    )
+    expect(legacyEntries).toEqual([
+      { type: 'property', key: 'expo.useLegacyPackaging', value: 'true' },
+    ])
   })
 
   it('signs with the release key when one is given, and leaves the debug build alone', () => {
