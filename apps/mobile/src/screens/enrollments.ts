@@ -2,7 +2,6 @@ import type { Enrollment, Group, StudentUuid } from '@progres/client'
 import {
   createStudentKeys,
   orderEnrollments,
-  resolveScreenState,
   resolveYearSelection,
   shouldRetryQuery,
   staleTimeFor,
@@ -14,6 +13,7 @@ import {
 import { direction, formatDate, groupLine, interpolate, messages, pickLocalized, type Direction, type Locale } from '@progres/i18n'
 import { cachedStudentKeys } from '../cache/savedCopy'
 
+import { notSavedText, resolveState } from './model'
 import { readThroughCache, type MobileQueryClient } from './read'
 
 /** The three reads Mes inscriptions makes; `ProgresClient` satisfies it. */
@@ -201,14 +201,15 @@ export async function loadEnrollments(deps: EnrollmentsDeps): Promise<Enrollment
     selection: { uuid: keys.uuid, diaId: entry.id, yearCode: entry.yearCode },
   }))
 
-  const resolved = resolveScreenState<readonly Enrollment[]>({
+  const resolved = resolveState<readonly Enrollment[]>({
     query: listRead,
     session,
     online,
     now,
     staleTime,
-    platform: 'mobile',
+    gate: null,
   })
+  const notSaved = notSavedText(resolved, locale)
 
   const banner =
     resolved.kind === 'cached'
@@ -217,8 +218,8 @@ export async function loadEnrollments(deps: EnrollmentsDeps): Promise<Enrollment
 
   return {
     standing: standingOf(ordered, currentYearCode, locale),
-    // Mes inscriptions has no gate; a gated answer can only be a mis-wired session.
-    state: resolved.kind === 'gated' ? 'error' : resolved.kind,
+    // Mes inscriptions has no gate of its own: a gated answer is a list the Saved copy never held.
+    state: resolved.kind === 'gated' ? 'empty' : resolved.kind,
     locale,
     dir: direction(locale),
     title: copy.enrollments.title,
@@ -236,7 +237,7 @@ export async function loadEnrollments(deps: EnrollmentsDeps): Promise<Enrollment
     banner,
     error: resolved.kind === 'error' ? copy.state.error : null,
     retry: copy.state.retry,
-    empty: resolved.kind === 'empty' ? copy.enrollments.empty : null,
+    empty: notSaved ?? (resolved.kind === 'empty' ? copy.enrollments.empty : null),
   }
 }
 

@@ -1,8 +1,8 @@
 /** @vitest-environment happy-dom */
-import { createElement, type ReactNode } from 'react'
+import { act, createElement, useState, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { mountReact } from '../test/rnTestHarness'
-import { GuideFontsAvailable, Text } from './Text'
+import { GuideFontsAvailable, Text, TextInput } from './Text'
 
 // Each native part draws as a DOM namesake that keeps the style it was given.
 vi.mock('react-native', () => {
@@ -53,6 +53,48 @@ describe('Text in mixed Arabic and Latin', () => {
     const outer = tree.container.firstElementChild as Element
     expect(outer.children).toHaveLength(0)
     expect(style(outer).fontFamily).toBe('Alexandria-Medium')
+    await tree.unmount()
+  })
+
+  // React Native clips a Text unless told otherwise, and the dots of a final ي fall outside its box.
+  it.each(['منصوري', 'Mansouri', <Text key="name">منصوري</Text>])(
+    'lets letters draw past their box, so a final ي keeps its dots',
+    async (content) => {
+      const tree = await mountReact(<Text style={{ fontSize: 16 }}>{content}</Text>)
+      expect(style(tree.container.firstElementChild as Element).overflow).toBe('visible')
+      await tree.unmount()
+    },
+  )
+
+  // Android can draw the first frame of a changed label clipped, and then leaves it so.
+  it.each([
+    ['its words', { color: '#111' }, 'تسجيلاتي'],
+    ['its colour', { color: '#eee' }, 'منصوري'],
+  ])('draws an Arabic label afresh when it changes %s', async (_what, given, content) => {
+    let change: () => void = () => undefined
+    const Label = () => {
+      const [changed, setChanged] = useState(false)
+      change = () => setChanged(true)
+      return <Text style={changed ? given : { color: '#111' }}>{changed ? content : 'منصوري'}</Text>
+    }
+    const tree = await mountReact(<Label />)
+    const before = tree.container.firstElementChild
+    await act(async () => change())
+    const after = tree.container.firstElementChild
+    expect(after?.textContent).toBe(content)
+    expect(after).not.toBe(before)
+    await tree.unmount()
+  })
+
+  it('still clips a Text whose style asks for it, such as a title only a screen reader reads', async () => {
+    const tree = await mountReact(<Text style={{ width: 1, overflow: 'hidden' }}>منصوري</Text>)
+    expect(style(tree.container.firstElementChild as Element).overflow).toBe('hidden')
+    await tree.unmount()
+  })
+
+  it('keeps a typed Arabic value inside its field', async () => {
+    const tree = await mountReact(<TextInput style={{ fontSize: 16 }} value="منصوري" />)
+    expect(style(tree.container.firstElementChild as Element).overflow).toBeUndefined()
     await tree.unmount()
   })
 

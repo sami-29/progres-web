@@ -164,6 +164,29 @@ describe('mobile static assets and release bundle config', () => {
   })
 })
 
+describe('Arabic text width on Android', () => {
+  it('breaks lines by the widths React Native measured, so a label keeps its last word', () => {
+    const { expo } = JSON.parse(readFileSync(join(mobileRoot, 'app.json'), 'utf8')) as {
+      expo: { plugins: unknown[] }
+    }
+    expect(expo.plugins).toContain('./plugins/withArabicTextWidth')
+
+    interface Styles {
+      resources: { style: { $: { name: string; parent?: string }; item: { $: { name: string }; _: string }[] }[] }
+    }
+    const { breakLinesByAdvance } = require(join(mobileRoot, 'plugins/withArabicTextWidth.js')) as {
+      readonly breakLinesByAdvance: (styles: Styles) => Styles
+    }
+    const { style } = breakLinesByAdvance({
+      resources: { style: [{ $: { name: 'AppTheme', parent: 'Theme.AppCompat' }, item: [] }] },
+    }).resources
+    const itemsOf = (name: string) =>
+      Object.fromEntries((style.find((entry) => entry.$.name === name)?.item ?? []).map((item) => [item.$.name, item._]))
+    expect(itemsOf('AppTheme')).toEqual({ 'android:textViewStyle': '@style/AppTextView' })
+    expect(itemsOf('AppTextView')).toEqual({ 'android:useBoundsForWidth': 'false' })
+  })
+})
+
 describe('StudentCard image layout on Android', () => {
   it('overrides the card ground intrinsic 1012x638 size so the card background fills the card instead of clipping to its white corner', () => {
     hookCursor.reset()

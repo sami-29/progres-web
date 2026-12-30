@@ -12,7 +12,7 @@ import type { AppealStage } from './appealWrite'
 import { screenChrome, type ScreenChrome } from './chrome'
 import { knownMark, type Mark } from './mark'
 import { findModuleGrades, joinModuleGrades, moduleHue } from '@progres/hooks'
-import { resolveState, stateData, type QueryInput } from './model'
+import { resolveState, showsAnswer, stateData, type QueryInput } from './model'
 import type { NotesData } from './notesModel'
 
 /** Which grade row an appeal is filed against; the wire operation differs, the motive does not. */
@@ -192,10 +192,7 @@ export function gradeDetailModel(input: GradeDetailInput): GradeDetailModel {
   const state = resolveState(input)
   const data = stateData(state)
   const rows = data === null ? null : findModule(data, input.moduleKey)
-  const kind =
-    (state.kind === 'ready' || state.kind === 'cached') && data !== null && rows === null
-      ? 'empty'
-      : state.kind
+  const kind = showsAnswer(state) && data !== null && rows === null ? 'empty' : state.kind
 
   const chrome = screenChrome({
     state,

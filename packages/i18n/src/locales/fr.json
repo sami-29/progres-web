@@ -94,6 +94,7 @@
   },
   "savedCopy": {
     "banner": "Déconnecté — données du {{date}}",
+    "notSaved": "Cette page n’est pas enregistrée sur ce téléphone. Connectez-vous pour la voir.",
     "signIn": "Se connecter"
   },
   "profil": {

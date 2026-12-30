@@ -26,6 +26,9 @@ export function useAppServices(): AppServices {
   return services
 }
 
+/** Whether something above the screens, the Saved copy banner, already covers the status bar. */
+export const StatusBarCovered = createContext(false)
+
 /** The one shared reactive year selection of the app shell. */
 export function useYearSelection(): MobileYearSelection {
   return useAppServices().yearSelection

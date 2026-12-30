@@ -93,6 +93,7 @@
   },
   "savedCopy": {
     "banner": "Signed out — data from {{date}}",
+    "notSaved": "This page is not saved on this phone. Sign in to see it.",
     "signIn": "Sign in"
   },
   "profil": {

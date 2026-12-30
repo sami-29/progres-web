@@ -273,11 +273,22 @@ describe('the state a mobile screen renders', () => {
     expect(shown.banner).toBeNull()
   })
 
-  it('keeps the Saved copy without cached data as the Saved copy, showing nothing', () => {
-    const shown = view<string[]>({ session: 'saved', query: result<string[]>({ data: undefined }) })
+  it('says a page the Saved copy never held is not saved, instead of showing nothing', () => {
+    const shown = view<string[]>({
+      session: 'saved',
+      query: result<string[]>({ status: 'pending', data: undefined }),
+    })
 
-    expect(shown.kind).toBe('saved-copy')
+    expect(shown.kind).toBe('gated')
+    expect(shown.gate).toBe(messages.fr.savedCopy.notSaved)
     expect(shown.data).toBeNull()
+  })
+
+  it('keeps an Empty that was saved as an Empty, not as a page that was never saved', () => {
+    const shown = view<string[]>({ session: 'saved', query: result<string[]>({ data: [] }) })
+
+    expect(shown.kind).toBe('empty')
+    expect(shown.gate).toBeNull()
   })
 
   it('gates on the named condition and words the reason, keeping the actionless copy', () => {

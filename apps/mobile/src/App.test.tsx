@@ -152,12 +152,19 @@ vi.mock('react-native', () => {
 
 vi.mock('react-native-safe-area-context', () => ({
   SafeAreaProvider: ({ children }: { children?: ReactNode }) => createElement('div', null, children),
-  SafeAreaView: ({ children }: { children?: ReactNode }) => createElement('div', null, children),
+  SafeAreaView: ({ children, testID }: { children?: ReactNode; testID?: string }) =>
+    createElement('div', testID === undefined ? null : { 'data-testid': testID }, children),
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
 }))
 
+/** What the App last asked of the parts it does not draw itself. */
+const asked = vi.hoisted(() => ({ statusBar: null as unknown, screenOptions: null as unknown }))
+
 vi.mock('expo-status-bar', () => ({
-  StatusBar: () => null,
+  StatusBar: ({ style }: { style: unknown }) => {
+    asked.statusBar = style
+    return null
+  },
 }))
 
 const loadFonts = vi.hoisted(() => vi.fn<() => Promise<void>>())
@@ -173,7 +180,8 @@ vi.mock('@react-navigation/native', () => ({
 vi.mock('@react-navigation/native-stack', () => ({
   createNativeStackNavigator: () => {
     const Screen = (_props: ScreenProps): ReactElement | null => null
-    const Navigator = ({ children }: { children?: ReactNode }) => {
+    const Navigator = ({ children, screenOptions }: { children?: ReactNode; screenOptions?: unknown }) => {
+      asked.screenOptions = screenOptions
       const screens = collectScreens(children)
       const [history, setHistory] = useState<readonly NavEntry[]>(() =>
         screens[0] === undefined ? [] : [{ name: screens[0].props.name }],
@@ -591,6 +599,11 @@ describe('App shell hosting academic and service screens (#53)', () => {
     try {
       expect(stackControl).not.toBeNull()
       expect(mounted.container.textContent).toContain(messages.fr.savedCopy.signIn)
+      // The dark banner sits under the clock and clears it, so the header below must not clear it again.
+      expect(asked).toEqual({
+        statusBar: 'light',
+        screenOptions: { unstable_headerInsets: { top: false } },
+      })
 
       for (const route of ['timetable', 'notes', 'releve', 'transport', 'quitus'] as const) {
         if (renderLoopErrors(mounted).length > 0) break
@@ -656,6 +669,9 @@ describe('App shell hosting academic and service screens (#53)', () => {
 
     expect(container.textContent).not.toContain(messages.fr.savedCopy.signIn)
     expect(container.textContent).toContain(messages.fr.signIn.title)
+    expect(asked).toEqual({ statusBar: 'auto', screenOptions: {} })
+    // With the banner gone, the sign-in screen has to clear the clock itself.
+    expect(container.querySelector('[data-testid="guide:status-land"]')).not.toBeNull()
     expect(errors).toEqual([])
 
     await act(async () => {

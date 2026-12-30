@@ -3,7 +3,6 @@ import { formatDate, interpolate, messages, pickLocalized, type Locale } from '@
 import {
   orderEnrollments,
   resolveFreshnessTier,
-  resolveScreenState,
   resolveYearSelection,
   staleTimeFor,
   type FreshnessTier,
@@ -12,6 +11,7 @@ import {
   type SessionState,
   type YearSelection,
 } from '@progres/hooks'
+import { notSavedText, resolveState, showsAnswer } from './model'
 
 /**
  * Every query-backed mobile screen declares these seven, in this order (ADR 0006, inventory
@@ -300,13 +300,12 @@ export function screenView<T>(input: ScreenViewInput<T>, locale: Locale): Screen
   const query = withFrame(input.frame, input.query)
   // A frame that failed is an Error, so its gate must not stand in front of the cause.
   const gate = input.frame.status === 'error' ? null : (input.gate ?? null)
-  const resolved = resolveScreenState({
+  const resolved = resolveState({
     query,
     session: input.session,
     online: input.online,
     now: input.now,
     staleTime: input.staleTime,
-    platform: 'mobile',
     gate,
   })
 
@@ -322,10 +321,10 @@ export function screenView<T>(input: ScreenViewInput<T>, locale: Locale): Screen
         )
       : null
   const wording =
-    resolved.kind === 'gated' && gate !== null ? gateText(locale, gate) : null
+    notSavedText(resolved, locale) ??
+    (resolved.kind === 'gated' && gate !== null ? gateText(locale, gate) : null)
 
-  const kind: ScreenKind =
-    (resolved.kind === 'ready' || resolved.kind === 'cached') && !present ? 'empty' : resolved.kind
+  const kind: ScreenKind = showsAnswer(resolved) && !present ? 'empty' : resolved.kind
 
   return { kind, data: present ? shown : null, banner, gate: wording }
 }

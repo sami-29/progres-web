@@ -54,6 +54,12 @@ const input = (
 }
 
 describe('Notes on the phone', () => {
+  it('names a saved year with no grades as Empty', () => {
+    const model = input({ session: 'saved', data: data({ exam: [], cc: [] }) })
+    expect(model.kind).toBe('empty')
+    expect(model.empty).toBe(messages.fr.notes.empty)
+  })
+
   it('declares the contract states it can reach', () => {
     expect(input({ status: 'pending' }).kind).toBe('loading')
     expect(input({ status: 'error' }).kind).toBe('error')

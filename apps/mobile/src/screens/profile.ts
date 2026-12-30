@@ -1,4 +1,4 @@
-import type { Enrollment, Student, StudentUuid } from '@progres/client'
+import type { Enrollment, LocalizedText, Student, StudentUuid } from '@progres/client'
 import {
   createStudentKeys,
   resolveScreenState,
@@ -96,14 +96,11 @@ export interface ProfileController {
   dispose(): void
 }
 
-const newestEstablishment = (
-  enrollments: readonly Enrollment[],
-  locale: Locale,
-): string | null => {
+const newestEstablishment = (enrollments: readonly Enrollment[]): LocalizedText | null => {
   const newest = [...enrollments].sort((a, b) =>
     (b.yearCode ?? '').localeCompare(a.yearCode ?? ''),
   )[0]
-  return newest === undefined ? null : pickLocalized(newest.institution, locale)
+  return newest?.institution ?? null
 }
 
 /**
@@ -115,7 +112,8 @@ export function createProfileController(deps: ProfileDeps): ProfileController {
   const staleTime = staleTimeFor('slow')
   let phase: ScreenQueryResult<Student> = { status: 'pending' }
   let photo: string | null = null
-  let establishment: string | null = null
+  // Both languages, so a language switch on this screen renames it without another read.
+  let establishment: LocalizedText | null = null
   let twoFactorOn: boolean | null = null
   let confirming = false
   let signingOut = false
@@ -185,7 +183,7 @@ export function createProfileController(deps: ProfileDeps): ProfileController {
       initials: name === null ? null : initialsOf(name),
       showInitials: name !== null && photo === null,
       photo,
-      establishment,
+      establishment: pickLocalized(establishment, locale),
       labels: {
         noPhoto: self.noPhoto,
         noName: self.noName,
@@ -282,7 +280,7 @@ export function createProfileController(deps: ProfileDeps): ProfileController {
     phase = studentRead
     photo = photoRead.data ?? null
     const enrollments = Array.isArray(enrollmentsRead.data) ? enrollmentsRead.data : []
-    establishment = newestEstablishment(enrollments, deps.language.state().locale)
+    establishment = newestEstablishment(enrollments)
     twoFactorOn = twoFactor
     emit()
     return model()

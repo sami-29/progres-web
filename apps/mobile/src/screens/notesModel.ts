@@ -11,7 +11,7 @@ import { interpolate, messages, pickLocalized, type Locale } from '@progres/i18n
 import { screenChrome, type ScreenChrome } from './chrome'
 import { joinModuleGrades, moduleHue, sameModule } from '@progres/hooks'
 import { knownMark, type Mark } from './mark'
-import { resolveState, stateData, type QueryInput } from './model'
+import { resolveState, showsAnswer, stateData, type QueryInput } from './model'
 
 /** One enrollment's year, and the grades of the enrollment the student is reading. */
 export interface NotesData {
@@ -141,10 +141,7 @@ export function notesModel(input: NotesInput): NotesModel {
   const state = resolveState(input)
   const data = stateData(state)
   const hasGrades = data !== null && (data.exam.length > 0 || data.cc.length > 0)
-  const kind =
-    (state.kind === 'ready' || state.kind === 'cached') && data !== null && !hasGrades
-      ? 'empty'
-      : state.kind
+  const kind = showsAnswer(state) && data !== null && !hasGrades ? 'empty' : state.kind
 
   const chrome = screenChrome({
     state,

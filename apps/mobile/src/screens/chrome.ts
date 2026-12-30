@@ -1,6 +1,7 @@
 import type { ScreenState } from '@progres/hooks'
 import { interpolate, messages, type Locale } from '@progres/i18n'
 import { formatDate } from '@progres/i18n'
+import { notSavedText } from './model'
 
 /** The state contract's one declared state per screen (ADR 0006, inventory). */
 export type ScreenKind =
@@ -62,6 +63,7 @@ export function screenChrome(input: ChromeInput): ScreenChrome {
         )
       : null
   const failed = state.kind === 'error'
+  const gate = notSavedText(state, input.locale) ?? input.gateText ?? null
 
   return {
     kind: input.kind,
@@ -69,7 +71,7 @@ export function screenChrome(input: ChromeInput): ScreenChrome {
     banner: input.kind === 'cached' ? banner : null,
     cause: failed ? (input.online ? input.copy.errorDetail : input.copy.offlineDetail) : null,
     retry: failed ? copy.state.retry : null,
-    gate: input.kind === 'gated' ? (input.gateText ?? null) : null,
+    gate: input.kind === 'gated' ? gate : null,
     empty: input.kind === 'empty' ? (input.emptyText ?? null) : null,
   }
 }

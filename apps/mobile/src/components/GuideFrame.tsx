@@ -1,6 +1,6 @@
 import { guideTints } from '@progres/guide-map'
 import { direction, type Locale } from '@progres/i18n'
-import type { ReactNode } from 'react'
+import { useContext, type ReactNode } from 'react'
 import { Image, ScrollView, StyleSheet, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native'
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context'
 import coast from '../../assets/coast-phone.png'
@@ -10,7 +10,7 @@ import { guideFieldCorners, radius, space, themedStyles, type, wash } from '../t
 import { SkeletonBlock } from './notices'
 import { Text } from './Text'
 import { YearPicker } from './YearPicker'
-import { useMobileNavigation } from '../appContext'
+import { StatusBarCovered, useMobileNavigation } from '../appContext'
 import { yearOptions } from '../screens/yearScope'
 import { Chrome, ltrIsolate, type Palette } from './ui'
 
@@ -60,12 +60,13 @@ export function GuidePage({
 
 /**
  * The status bar's strip, painted in the field's land, so a page that opens on its field
- * runs up under the clock instead of starting below a band of ground. A native safe area pads
- * only what the bar overlaps, so under the Saved copy banner, which takes the inset itself, the
- * strip has no height.
+ * runs up under the clock instead of starting below a band of ground. The Saved copy banner
+ * covers the status bar itself, and a strip under it would be an empty band.
  */
 export function StatusLand() {
   const styles = useGuideFrameStyles()
+  const covered = useContext(StatusBarCovered)
+  if (covered) return null
   return <SafeAreaView testID="guide:status-land" edges={['top']} style={styles.statusLand} />
 }
 

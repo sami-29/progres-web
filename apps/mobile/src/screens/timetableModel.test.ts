@@ -50,6 +50,16 @@ const dayName = (locale: Locale, day: number): string =>
   )
 
 describe('Emploi du temps on the phone', () => {
+  it('says the week was not saved when a Saved copy never held it', () => {
+    const missing = input({ session: 'saved', status: 'pending', locale: 'ar' })
+    expect(missing.kind).toBe('gated')
+    expect(missing.gate).toBe(messages.ar.savedCopy.notSaved)
+
+    const saved = input({ session: 'saved', data: [] })
+    expect(saved.kind).toBe('empty')
+    expect(saved.empty).toBe(messages.fr.timetable.empty)
+  })
+
   it('declares the contract states it can reach', () => {
     expect(input({ status: 'pending' }).kind).toBe('loading')
     expect(input({ status: 'error' }).kind).toBe('error')

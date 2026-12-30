@@ -220,6 +220,13 @@ describe('Mes inscriptions in the Saved copy', () => {
     expect(model.rows[0]?.groups[0]).toBe('Groupe 1 Section A')
   })
 
+  it('says so when the session ended before the enrollments were ever saved', async () => {
+    const model = await loadEnrollments(deps({ session: 'saved' }))
+
+    expect(model.state).toBe('empty')
+    expect(model.empty).toBe(messages.fr.savedCopy.notSaved)
+  })
+
   it('offers only the cached years, and no write, when the session has ended', async () => {
     const model = await loadEnrollments(
       deps({ client: enrollmentsClient().client, queryClient: savedCache(), session: 'saved' }),

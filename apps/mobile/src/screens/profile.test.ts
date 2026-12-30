@@ -221,8 +221,9 @@ describe('Profil language switch', () => {
   it('applies Arabic at once, including the direction, and stores the choice', async () => {
     const store = memoryStore()
     const switchable = language(store)
+    const institution = { fr: 'Université d’Alger', ar: 'جامعة الجزائر' }
     const controller = createProfileController({
-      client: profileClient().client,
+      client: profileClient({ getEnrollments: async () => [{ ...current, institution }] }).client,
       uuid: UUID,
       session: 'live',
       queryClient: createQueryClient(),
@@ -238,6 +239,7 @@ describe('Profil language switch', () => {
     expect(model.locale).toBe('ar')
     expect(model.dir).toBe('rtl')
     expect(model.title).toBe(messages.ar.profil.title)
+    expect(model.establishment).toBe('جامعة الجزائر')
     expect(model.labels.signOut).toBe(messages.ar.profil.signOut)
     expect(model.languages.find((entry) => entry.value === 'ar')?.label).toBe(
       messages.ar.languages.ar,

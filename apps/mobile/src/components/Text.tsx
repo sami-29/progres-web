@@ -18,9 +18,8 @@ import { guideFontFamily, type GuideFontWeight } from '../theme'
 export const GuideFontsAvailable = createContext(true)
 
 /**
- * Android clips a Text to its line box, and Alexandria's deepest Arabic descenders (ي, ج) reach
- * 0.57em below the baseline, so the shared 1.2 display leading cut the bottom off an Arabic name
- * (device pass, #57). The web's line boxes overflow instead, so only the phone needs more.
+ * Alexandria's final ي reaches 0.59em below the baseline, so Arabic display lines sit further apart
+ * than the shared 1.2: its dots must not run into the line below (device pass, #57).
  */
 const ARABIC_DISPLAY_LEADING = 1.45
 
@@ -105,6 +104,23 @@ function withLatinRuns(content: ReactNode, latinStyle: TextStyle): ReactNode {
   return parts.length === 0 || parts.every((part) => typeof part === 'string') ? content : parts
 }
 
+/**
+ * React Native clips a Text to its line box, and the dots of a final ي fall below it: "منصوري" read
+ * "منصورى". The web's line boxes overflow, so the phone's do too.
+ */
+const styles = { unclipped: { overflow: 'visible' } } as const
+
+/**
+ * What an Arabic Text shows, as its key, so a change draws a new view. When the words or the colour
+ * change in place, React Native can have no layout ready for that frame; it then lets Android draw
+ * the text, clipped again, and nothing asks for another frame (the Profil tab's label, #57).
+ */
+function arabicKey(content: ReactNode, colour: TextStyle['color']): string | undefined {
+  if (!containsArabic(content)) return undefined
+  const words = Children.toArray(content).filter((child) => typeof child !== 'object')
+  return `${String(colour)} ${words.join('')}`
+}
+
 export function Text({ children, style, ...props }: ComponentProps<typeof NativeText>) {
   const fontsAvailable = useContext(GuideFontsAvailable)
   const flat = StyleSheet.flatten(style)
@@ -121,7 +137,7 @@ export function Text({ children, style, ...props }: ComponentProps<typeof Native
       : children
 
   return (
-    <NativeText {...props} style={[style, font]}>
+    <NativeText key={arabicKey(children, flat?.color)} {...props} style={[styles.unclipped, style, font]}>
       {content}
     </NativeText>
   )

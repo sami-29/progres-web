@@ -26,7 +26,7 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native'
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { loadAsync as loadFonts } from 'expo-font'
 import { StatusBar } from 'expo-status-bar'
-import { AppServicesContext, NavigationContext, type AppServices } from './appContext'
+import { AppServicesContext, NavigationContext, StatusBarCovered, type AppServices } from './appContext'
 import { expoKeyValueStore } from './cache/expoSqliteStore'
 import { createMobileShell, type ShellStatus } from './cache/mobileShell'
 import { savedCopyUpdatedAt } from './cache/savedCopy'
@@ -355,7 +355,8 @@ export function App() {
   const content = (
     <SafeAreaProvider>
       <View style={[styles.root, { backgroundColor: colours.ground, direction: dir }]}>
-        <StatusBar style="auto" />
+        {/* The Saved copy banner is dark in both themes, and the clock sits on it. */}
+        <StatusBar style={savedAt === null ? 'auto' : 'light'} />
         {savedAt === null ? null : (
           <SavedCopyBanner updatedAt={savedAt} onSignIn={dismissSavedCopy} locale={locale} />
         )}
@@ -365,7 +366,10 @@ export function App() {
               <CguScreen client={client} locale={locale} onAccepted={acceptTerms} />
             ) : (
               <NavigationContainer theme={navigationTheme} direction={dir}>
-              <Stack.Navigator>
+              {/* The banner already clears the status bar, so a header under it must not. */}
+              <Stack.Navigator
+                screenOptions={savedAt === null ? {} : { unstable_headerInsets: { top: false } }}
+              >
                 {showDestinations
                   ? [
                       <Stack.Screen
@@ -481,7 +485,9 @@ export function App() {
   )
 
   return (
-    <GuideFontsAvailable.Provider value={fontsAvailable}>{content}</GuideFontsAvailable.Provider>
+    <GuideFontsAvailable.Provider value={fontsAvailable}>
+      <StatusBarCovered.Provider value={savedAt !== null}>{content}</StatusBarCovered.Provider>
+    </GuideFontsAvailable.Provider>
   )
 }
 

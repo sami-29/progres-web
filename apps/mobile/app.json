@@ -15,7 +15,8 @@
           "faceIDPermission": false
         }
       ],
-      "./plugins/withAndroidSize"
+      "./plugins/withAndroidSize",
+      "./plugins/withArabicTextWidth"
     ],
     "android": {
       "package": "dz.progres.app",
