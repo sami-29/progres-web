@@ -1,48 +1,50 @@
-import { DEFAULT_LOCALE, messages } from '@progres/i18n'
+import { DEFAULT_LOCALE, direction, messages, type Locale } from '@progres/i18n'
 import type { ProgresClient } from '@progres/client'
 import { useEffect, useMemo, useState } from 'react'
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  useColorScheme,
   View,
 } from 'react-native'
+import { Text, TextInput } from '../components/Text'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import sticker from '../../assets/sticker.png'
+import darkSticker from '../../assets/sticker-dark.png'
+import { GuideField, StatusLand, useGuideFrameStyles } from '../components/GuideFrame'
 import { createSignInFlow, type SignInFailure, type SignInState } from '../signin/flow'
+import { radius, space, themedStyles, type, useGuideMode } from '../theme'
 
-const catalog = messages[DEFAULT_LOCALE].signIn
-
-const failureMessage: Record<SignInFailure, string> = {
-  invalidCredentials: catalog.invalidCredentials,
-  tooManyAttempts: catalog.tooManyAttempts,
-  upstream: catalog.upstreamError,
-  offline: catalog.offline,
-}
+const failureMessage = {
+  invalidCredentials: 'invalidCredentials',
+  tooManyAttempts: 'tooManyAttempts',
+  upstream: 'upstreamError',
+  offline: 'offline',
+} as const satisfies Record<SignInFailure, string>
 
 interface Props {
   readonly client: ProgresClient
   readonly onSignedIn: () => void
+  readonly locale?: Locale
 }
 
 /**
  * One route, fields revealed in steps (screen inventory). The password is component
  * state only and is emptied whenever the flow bumps `passwordEntry`.
  */
-export function SignInScreen({ client, onSignedIn }: Props) {
+export function SignInScreen({ client, onSignedIn, locale = DEFAULT_LOCALE }: Props) {
+  const styles = useStyles()
+  const guide = useGuideFrameStyles()
+  const mode = useGuideMode()
+  const catalog = messages[locale].signIn
   const flow = useMemo(() => createSignInFlow(client), [client])
   const [state, setState] = useState<SignInState>(() => flow.state())
   const [matricule, setMatricule] = useState('')
   const [password, setPassword] = useState('')
   const [code, setCode] = useState('')
-  const scheme = useColorScheme()
-  const dark = scheme === 'dark'
-  const palette = dark ? DARK : LIGHT
 
   useEffect(() => flow.subscribe(setState), [flow])
 
@@ -73,188 +75,142 @@ export function SignInScreen({ client, onSignedIn }: Props) {
   }
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: palette.background }]}>
+    <SafeAreaView style={[styles.safe, { direction: direction(locale) }]} edges={['right', 'bottom', 'left']}>
+      <StatusLand />
       <KeyboardAvoidingView
-        style={styles.safe}
+        style={styles.fill}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <ScrollView
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-        >
-          <Text style={[styles.title, { color: palette.text }]}>
-            {messages[DEFAULT_LOCALE].appName}
-          </Text>
-          <Text style={[styles.subtitle, { color: palette.muted }]}>{catalog.title}</Text>
+        <ScrollView contentContainerStyle={guide.page} keyboardShouldPersistTaps="handled">
+          <GuideField locale={locale}>
+            <Image
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+              source={mode === 'dark' ? darkSticker : sticker}
+              style={styles.sticker}
+              resizeMode="contain"
+            />
+            <Text style={styles.name}>{messages[locale].appName}</Text>
+          </GuideField>
 
-          {state.step === 'idle' || state.step === 'checking' ? (
-            <View style={styles.field}>
-              <Text style={[styles.label, { color: palette.muted }]}>{catalog.matricule}</Text>
-              <TextInput
-                value={matricule}
-                onChangeText={setMatricule}
-                editable={!busy}
-                autoCapitalize="none"
-                autoCorrect={false}
-                textContentType="username"
-                autoComplete="username"
-                returnKeyType="next"
-                onSubmitEditing={() => {
-                  if (canContinue) void flow.begin(matricule)
-                }}
-                style={[
-                  styles.input,
-                  {
-                    color: palette.text,
-                    backgroundColor: palette.field,
-                    borderColor: palette.border,
-                  },
-                ]}
-              />
-              <PrimaryButton
-                label={catalog.continue}
-                palette={palette}
-                disabled={!canContinue}
-                busy={state.step === 'checking'}
-                onPress={() => void flow.begin(matricule)}
-              />
-              {state.step === 'checking' ? (
-                <Text style={[styles.hint, { color: palette.muted }]}>{catalog.checking}</Text>
-              ) : null}
-              <Failure failure={state.failure} palette={palette} />
-            </View>
-          ) : null}
+          <View style={guide.content}>
+            <View style={[guide.sheet, styles.sheet]}>
+              <Text style={styles.title}>{catalog.title}</Text>
+              <Text style={styles.hint}>{catalog.account}</Text>
 
-          {state.step === 'password' ||
-          state.step === 'secondFactor' ||
-          state.step === 'submitting' ? (
-            <View style={styles.field}>
-              <Text style={[styles.label, { color: palette.muted }]}>{catalog.password}</Text>
-              <TextInput
-                key={state.passwordEntry}
-                value={password}
-                onChangeText={setPassword}
-                editable={!busy}
-                secureTextEntry
-                autoCapitalize="none"
-                autoCorrect={false}
-                textContentType="password"
-                autoComplete="current-password"
-                returnKeyType={state.requiresSecondFactor ? 'next' : 'go'}
-                onSubmitEditing={submit}
-                style={[
-                  styles.input,
-                  {
-                    color: palette.text,
-                    backgroundColor: palette.field,
-                    borderColor: palette.border,
-                  },
-                ]}
-              />
-
-              {state.requiresSecondFactor ? (
-                <>
-                  <Text style={[styles.label, { color: palette.muted }]}>{catalog.code}</Text>
-                  <Text style={[styles.hint, { color: palette.muted }]}>{catalog.codeHint}</Text>
+              {state.step === 'idle' || state.step === 'checking' ? (
+                <View style={styles.field}>
+                  <Text style={styles.label}>{catalog.matricule}</Text>
                   <TextInput
-                    value={code}
-                    onChangeText={setCode}
+                    value={matricule}
+                    onChangeText={setMatricule}
                     editable={!busy}
-                    keyboardType="number-pad"
-                    maxLength={6}
-                    textContentType="oneTimeCode"
-                    autoComplete="one-time-code"
-                    returnKeyType="go"
-                    onSubmitEditing={submit}
-                    style={[
-                      styles.input,
-                      {
-                        color: palette.text,
-                        backgroundColor: palette.field,
-                        borderColor: palette.border,
-                      },
-                    ]}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    textContentType="username"
+                    autoComplete="username"
+                    returnKeyType="next"
+                    onSubmitEditing={() => {
+                      if (canContinue) void flow.begin(matricule)
+                    }}
+                    style={styles.input}
                   />
-                </>
+                  <Text style={styles.hint}>{catalog.matriculeHint}</Text>
+                  <PrimaryButton
+                    label={catalog.continue}
+                    disabled={!canContinue}
+                    busy={state.step === 'checking'}
+                    onPress={() => void flow.begin(matricule)}
+                  />
+                  {state.step === 'checking' ? (
+                    <Text style={styles.hint}>{catalog.checking}</Text>
+                  ) : null}
+                  <Failure failure={state.failure} locale={locale} />
+                </View>
               ) : null}
 
-              <PrimaryButton
-                label={catalog.submit}
-                palette={palette}
-                disabled={!canSubmit || busy}
-                busy={state.step === 'submitting'}
-                onPress={submit}
-              />
-              {state.step === 'submitting' ? (
-                <Text style={[styles.hint, { color: palette.muted }]}>{catalog.submitting}</Text>
+              {state.step === 'password' ||
+              state.step === 'secondFactor' ||
+              state.step === 'submitting' ? (
+                <View style={styles.field}>
+                  <Text style={styles.label}>{catalog.password}</Text>
+                  <TextInput
+                    key={state.passwordEntry}
+                    value={password}
+                    onChangeText={setPassword}
+                    editable={!busy}
+                    secureTextEntry
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    textContentType="password"
+                    autoComplete="current-password"
+                    returnKeyType={state.requiresSecondFactor ? 'next' : 'go'}
+                    onSubmitEditing={submit}
+                    style={styles.input}
+                  />
+
+                  {state.requiresSecondFactor ? (
+                    <>
+                      <Text style={styles.label}>{catalog.code}</Text>
+                      <Text style={styles.hint}>{catalog.codeHint}</Text>
+                      <TextInput
+                        value={code}
+                        onChangeText={setCode}
+                        editable={!busy}
+                        keyboardType="number-pad"
+                        maxLength={6}
+                        textContentType="oneTimeCode"
+                        autoComplete="one-time-code"
+                        returnKeyType="go"
+                        onSubmitEditing={submit}
+                        style={styles.input}
+                      />
+                    </>
+                  ) : null}
+
+                  <PrimaryButton
+                    label={catalog.submit}
+                    disabled={!canSubmit || busy}
+                    busy={state.step === 'submitting'}
+                    onPress={submit}
+                  />
+                  {state.step === 'submitting' ? (
+                    <Text style={styles.hint}>{catalog.submitting}</Text>
+                  ) : null}
+                  <Failure failure={state.failure} locale={locale} />
+                  {busy ? null : <SecondaryButton label={catalog.back} onPress={back} />}
+                </View>
               ) : null}
-              <Failure failure={state.failure} palette={palette} />
-              {busy ? null : (
-                <SecondaryButton label={catalog.back} palette={palette} onPress={back} />
-              )}
             </View>
-          ) : null}
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   )
 }
 
-interface Palette {
-  readonly background: string
-  readonly text: string
-  readonly muted: string
-  readonly field: string
-  readonly border: string
-  readonly accent: string
-  readonly onAccent: string
-  readonly danger: string
-}
-
-const LIGHT: Palette = {
-  background: '#ffffff',
-  text: '#11181c',
-  muted: '#5c6670',
-  field: '#f4f6f7',
-  border: '#d6dde1',
-  accent: '#0e6b3d',
-  onAccent: '#ffffff',
-  danger: '#a3231b',
-}
-
-const DARK: Palette = {
-  background: '#0f1417',
-  text: '#f2f5f6',
-  muted: '#a3adb4',
-  field: '#1a2226',
-  border: '#2c383e',
-  accent: '#4ac585',
-  onAccent: '#062516',
-  danger: '#ff8a80',
-}
-
-function Failure({ failure, palette }: { failure: SignInFailure | null; palette: Palette }) {
+function Failure({ failure, locale }: { failure: SignInFailure | null; locale: Locale }) {
+  const styles = useStyles()
   if (failure === null) return null
   return (
-    <Text accessibilityRole="alert" style={[styles.failure, { color: palette.danger }]}>
-      {failureMessage[failure]}
+    <Text accessibilityRole="alert" style={styles.failure}>
+      {messages[locale].signIn[failureMessage[failure]]}
     </Text>
   )
 }
 
 function PrimaryButton({
   label,
-  palette,
   disabled,
   busy,
   onPress,
 }: {
   label: string
-  palette: Palette
   disabled: boolean
   busy: boolean
   onPress: () => void
 }) {
+  const styles = useStyles()
   return (
     <Pressable
       accessibilityRole="button"
@@ -262,94 +218,119 @@ function PrimaryButton({
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
-        { backgroundColor: palette.accent, opacity: disabled ? 0.45 : pressed ? 0.85 : 1 },
+        disabled ? styles.buttonDisabled : null,
+        pressed ? styles.pressed : null,
       ]}
     >
       {busy ? (
-        <ActivityIndicator color={palette.onAccent} />
+        <ActivityIndicator color={styles.hint.color} />
       ) : (
-        <Text style={[styles.buttonLabel, { color: palette.onAccent }]}>{label}</Text>
+        <Text style={[styles.buttonLabel, disabled ? styles.buttonLabelDisabled : null]}>
+          {label}
+        </Text>
       )}
     </Pressable>
   )
 }
 
-function SecondaryButton({
-  label,
-  palette,
-  onPress,
-}: {
-  label: string
-  palette: Palette
-  onPress: () => void
-}) {
+function SecondaryButton({ label, onPress }: { label: string; onPress: () => void }) {
+  const styles = useStyles()
   return (
     <Pressable accessibilityRole="button" onPress={onPress} style={styles.secondary}>
-      <Text style={[styles.secondaryLabel, { color: palette.muted }]}>{label}</Text>
+      <Text style={styles.secondaryLabel}>{label}</Text>
     </Pressable>
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles((colours) => ({
   safe: {
+    backgroundColor: colours.ground,
     flex: 1,
   },
-  content: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    paddingHorizontal: 24,
-    paddingVertical: 32,
-    gap: 8,
+  fill: {
+    flex: 1,
+  },
+  sticker: {
+    height: 96,
+    width: 96,
+  },
+  name: {
+    ...type.display,
+    color: colours.ink,
+    fontSize: 56,
+    lineHeight: 62,
+  },
+  sheet: {
+    gap: space.xs,
+    padding: space.lg,
   },
   title: {
-    fontSize: 32,
-    fontWeight: '700',
-    letterSpacing: -0.5,
-  },
-  subtitle: {
-    fontSize: 17,
-    marginBottom: 24,
+    ...type.title,
+    color: colours.ink,
   },
   field: {
-    gap: 8,
+    gap: space.xs,
+    marginTop: space.md,
   },
   label: {
-    fontSize: 14,
-    fontWeight: '600',
+    ...type.label,
+    color: colours.ink,
   },
   input: {
+    ...type.body,
+    backgroundColor: colours.surface,
+    borderColor: colours['control-border'],
+    borderRadius: radius.capsule,
     borderWidth: 1,
-    borderRadius: 12,
-    fontSize: 17,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    color: colours.ink,
+    minHeight: 52,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.xs,
   },
   hint: {
-    fontSize: 14,
-    lineHeight: 20,
+    ...type.small,
+    color: colours.secondary,
   },
   failure: {
-    fontSize: 14,
-    lineHeight: 20,
+    ...type.label,
+    backgroundColor: colours.error,
+    borderColor: colours['error-rule'],
+    borderRadius: radius.notice,
+    borderWidth: 1,
+    color: colours['error-ink'],
+    overflow: 'hidden',
+    padding: space.sm,
   },
   button: {
     alignItems: 'center',
-    borderRadius: 12,
+    backgroundColor: colours.action,
+    borderRadius: radius.capsule,
     justifyContent: 'center',
-    marginTop: 8,
+    marginTop: space.xs,
     minHeight: 52,
-    paddingHorizontal: 16,
+    paddingHorizontal: space.md,
+  },
+  buttonDisabled: {
+    backgroundColor: colours.disabled,
+  },
+  pressed: {
+    opacity: 0.85,
   },
   buttonLabel: {
-    fontSize: 17,
-    fontWeight: '600',
+    ...type.control,
+    color: colours['on-action'],
+  },
+  buttonLabelDisabled: {
+    color: colours.secondary,
   },
   secondary: {
     alignItems: 'center',
-    minHeight: 44,
     justifyContent: 'center',
+    minHeight: space.tap,
   },
   secondaryLabel: {
-    fontSize: 16,
+    ...type.control,
+    color: colours.ink,
+    textDecorationLine: 'underline',
   },
-})
+}))

@@ -1,18 +1,26 @@
 import type { AnnualReport, PeriodReport, ProgresClient } from '@progres/client'
-import { DEFAULT_LOCALE, type Locale } from '@progres/i18n'
+import { DEFAULT_LOCALE, messages, type Locale } from '@progres/i18n'
 import { useProgresQuery } from '@progres/hooks'
-import { StyleSheet, Text, View } from 'react-native'
+import { Fragment } from 'react'
+import { View } from 'react-native'
+import { AverageBlock, MarkCapsule } from '../components/GradeBlocks'
+import { useGuideFrameStyles } from '../components/GuideFrame'
+import { SkeletonBlock } from '../components/notices'
+import { Text } from '../components/Text'
 import { ScreenFrame } from '../components/ScreenFrame'
-import { Card, Field, Section } from '../components/parts'
-import { YearLine } from '../components/YearLine'
-import { COLORS, SPACING } from '../components/theme'
+import { Section } from '../components/parts'
+import { YearPicker } from '../components/YearPicker'
+import { radius, space, themedStyles, type } from '../theme'
+import { knownMark, type Mark } from './mark'
 import {
   combineQueries,
+  frameGate,
+  keepHeld,
   noStudentKey,
   queryPart,
   screenView,
-  stateMessage,
   staleTimeOf,
+  stateMessage,
 } from './academic'
 import {
   RELEVE_STATES,
@@ -21,6 +29,9 @@ import {
   releveText,
   releveView,
   type ReleveData,
+  type ReleveModule,
+  type ReleveUnit,
+  type ReleveView,
 } from './releve'
 import { useAcademicFrame } from './useAcademicFrame'
 
@@ -34,6 +45,8 @@ export interface ReleveScreenProps {
  * or export control — mobile has neither (inventory, "Platform differences").
  */
 export function ReleveScreen({ client, locale = DEFAULT_LOCALE }: ReleveScreenProps) {
+  const styles = useStyles()
+  const guide = useGuideFrameStyles()
   const academic = useAcademicFrame(client, locale)
   const scope = academic.frame.scope
   const keys = academic.keys
@@ -54,29 +67,35 @@ export function ReleveScreen({ client, locale = DEFAULT_LOCALE }: ReleveScreenPr
         : client.getAnnualReport(session.uuid, diaId),
   })
 
-  const query = combineQueries<ReleveData>(
-    [queryPart(periods), queryPart(annual)],
-    (values) => ({
-      periods: (values[0] as PeriodReport[] | null | undefined) ?? [],
-      annual: (values[1] as AnnualReport | null | undefined) ?? null,
-    }),
-  )
+  const merge = (values: readonly unknown[]): ReleveData => ({
+    periods: (values[0] as PeriodReport[] | null | undefined) ?? [],
+    annual: (values[1] as AnnualReport | null | undefined) ?? null,
+  })
+  const read = combineQueries<ReleveData>([queryPart(periods), queryPart(annual)], merge)
+  const held =
+    scope === null || periods.data === undefined || annual.data === undefined
+      ? null
+      : {
+          data: merge([periods.data, annual.data]),
+          dataUpdatedAt: Math.min(periods.dataUpdatedAt, annual.dataUpdatedAt),
+        }
   const view = screenView<ReleveData>(
     {
-      frame: academic.context,
-      query,
+      ...keepHeld(academic.context, read, held),
       session: academic.session,
       online: academic.online,
       now: Date.now(),
       staleTime: staleTimeOf(RELEVE_TIER, scope, academic.currentYearCode),
-      gate: academic.frame.gate,
+      gate: frameGate(academic.context, academic.frame),
       isEmpty: releveIsEmpty,
     },
     locale,
   )
 
   const copy = releveText(locale)
-  const content = releveView(locale, view.data ?? { periods: [], annual: null })
+  const data = view.data ?? { periods: [], annual: null }
+  const content = releveView(locale, data)
+  const shows = view.kind === 'ready' || view.kind === 'cached' || view.kind === 'saved-copy'
 
   return (
     <ScreenFrame
@@ -89,102 +108,228 @@ export function ReleveScreen({ client, locale = DEFAULT_LOCALE }: ReleveScreenPr
       onRetry={() => {
         periods.refetch(); annual.refetch(); academic.refresh()
       }}
-      header={<YearLine locale={locale} frame={academic} />}
+      header={
+        academic.frame.selected === null ? null : (
+          <View style={guide.sheet}>
+            <YearPicker
+              locale={locale}
+              options={academic.frame.entries}
+              selectedDiaId={academic.frame.selected?.diaId ?? null}
+              currentYearCode={academic.currentYearCode}
+              onSelect={academic.select}
+            />
+          </View>
+        )
+      }
+      field={
+        view.kind === 'loading' ? (
+          <SkeletonBlock height={128} />
+        ) : shows ? (
+          <AnnualSummary
+            locale={locale}
+            content={content}
+            mark={knownMark(locale, data.annual?.average)}
+          />
+        ) : null
+      }
     >
+      {content.periods.length === 0 ? null : (
+        <View style={guide.sheet}>
+          {content.periods.map((period, index) => (
+            <Fragment key={index}>
+              {index === 0 ? null : <View style={guide.rule} />}
+              <View style={styles.row}>
+                <View style={styles.line}>
+                  <Text style={[guide.rowModule, styles.name]}>{period.name}</Text>
+                  <Average
+                    locale={locale}
+                    label={content.averageLabel}
+                    mark={knownMark(locale, data.periods[index]?.average)}
+                    missing={period.average}
+                  />
+                </View>
+                <Text style={guide.muted}>{`${content.creditsLabel} ${period.credits}`}</Text>
+              </View>
+            </Fragment>
+          ))}
+        </View>
+      )}
+
       <Section locale={locale} title={content.periodsLabel}>
         {content.periods.length === 0 ? (
-          <Text style={styles.missing}>{content.noPeriods}</Text>
+          <Text style={[guide.sheet, styles.note]}>{content.noPeriods}</Text>
         ) : (
           content.periods.map((period, index) => (
-            <Card key={index}>
-              <Text style={styles.name}>
+            <View key={index} style={[guide.sheet, styles.period]}>
+              <Text style={styles.periodName}>
                 {period.name}
-                {period.level === null ? null : <Text style={styles.muted}> — {period.level}</Text>}
+                {period.level === null ? null : <Text style={guide.muted}> — {period.level}</Text>}
               </Text>
-              <Field locale={locale} label={content.averageLabel} value={period.average} />
-              <Field locale={locale} label={content.creditsLabel} value={period.credits} />
+              {period.units.length === 0 ? (
+                <Text style={[guide.muted, styles.noUnits]}>{content.notProvided}</Text>
+              ) : null}
               {period.units.map((unit, unitIndex) => (
-                <View key={unitIndex} style={styles.unit}>
-                  <Text style={styles.unitName}>
-                    {unit.name}
-                    {unit.nature === null ? null : (
-                      <Text style={styles.muted}> — {unit.nature}</Text>
-                    )}
-                  </Text>
-                  <Field locale={locale} label={content.averageLabel} value={unit.average} />
-                  <Field locale={locale} label={content.creditsUnitLabel} value={unit.credits} />
-                  <Field locale={locale} label={content.creditsLabel} value={unit.creditsEarned} />
-                  {unit.modules.map((module, moduleIndex) => (
-                    <View key={moduleIndex} style={styles.module}>
-                      <Text style={styles.moduleName}>{module.name}</Text>
-                      <Field
-                        locale={locale}
-                        label={content.coefficientLabel}
-                        value={module.coefficient}
-                      />
-                      <Field locale={locale} label={content.averageLabel} value={module.average} />
-                      <Field locale={locale} label={content.creditsLabel} value={module.credits} />
-                    </View>
-                  ))}
-                </View>
+                <Unit
+                  key={unitIndex}
+                  locale={locale}
+                  content={content}
+                  unit={unit}
+                  report={data.periods[index]?.units[unitIndex]}
+                />
               ))}
-            </Card>
+            </View>
           ))
-        )}
-      </Section>
-
-      <Section locale={locale} title={content.annualLabel}>
-        {content.annual === null ? (
-          <Text style={styles.missing}>{content.noAnnual}</Text>
-        ) : (
-          <Card>
-            <Field locale={locale} label={content.averageLabel} value={content.annual.average} />
-            <Field locale={locale} label={content.creditsLabel} value={content.annual.credits} />
-            <Field
-              locale={locale}
-              label={content.decisionLabel}
-              value={content.annual.decision}
-            />
-          </Card>
         )}
       </Section>
     </ScreenFrame>
   )
 }
 
+/** The year on the field: its average in the ink block, then what MESRS decided. */
+function AnnualSummary({
+  locale,
+  content,
+  mark,
+}: {
+  readonly locale: Locale
+  readonly content: ReleveView
+  readonly mark: Mark | null
+}) {
+  const guide = useGuideFrameStyles()
+  const styles = useStyles()
+  const { annual } = content
+  const facts = (ink: object) =>
+    annual === null ? null : (
+      <>
+        <Text style={[styles.fact, ink]}>{`${content.creditsLabel} ${annual.credits}`}</Text>
+        <Text style={[styles.decision, ink]}>{`${content.decisionLabel} ${annual.decision}`}</Text>
+      </>
+    )
 
-const styles = StyleSheet.create({
-  missing: {
-    color: COLORS.muted,
-    fontSize: 14,
+  return (
+    <View testID={`section:${content.annualLabel}`}>
+      {annual === null ? (
+        <View style={[guide.sheet, styles.plain]}>
+          <Text accessibilityRole="header" style={guide.sectionTitle}>
+            {content.annualLabel}
+          </Text>
+          <Text style={styles.note}>{content.noAnnual}</Text>
+        </View>
+      ) : mark === null ? (
+        // A year MESRS gave no average: the same facts on a plain sheet, with no verdict to colour.
+        <View style={[guide.sheet, styles.plain]}>
+          <Text accessibilityRole="header" style={guide.sectionTitle}>
+            {content.annualLabel}
+          </Text>
+          <Text style={[styles.fact, guide.ink]}>{`${content.averageLabel} ${annual.average}`}</Text>
+          {facts(guide.ink)}
+        </View>
+      ) : (
+        <AverageBlock locale={locale} title={content.annualLabel} mark={mark} header>
+          <View style={styles.facts}>{facts(styles.onBar)}</View>
+        </AverageBlock>
+      )}
+    </View>
+  )
+}
+
+/** A period's, unit's or module's average, or the words for one MESRS did not send. */
+function Average({
+  locale,
+  label,
+  mark,
+  missing,
+}: {
+  readonly locale: Locale
+  readonly label: string
+  readonly mark: Mark | null
+  readonly missing: string
+}) {
+  const guide = useGuideFrameStyles()
+  return mark === null ? (
+    <Text style={guide.muted}>{`${label} ${missing}`}</Text>
+  ) : (
+    <MarkCapsule locale={locale} mark={mark} label={label} />
+  )
+}
+
+/** One teaching unit: its subtotal on a tinted band, then a ruled row per module. */
+function Unit({
+  locale,
+  content,
+  unit,
+  report,
+}: {
+  readonly locale: Locale
+  readonly content: ReleveView
+  readonly unit: ReleveUnit
+  readonly report: PeriodReport['units'][number] | undefined
+}) {
+  const guide = useGuideFrameStyles()
+  const styles = useStyles()
+  const row = (module: ReleveModule, index: number) => (
+    <Fragment key={index}>
+      <View style={guide.rule} />
+      <View style={styles.row}>
+        <View style={styles.line}>
+          <Text style={[styles.moduleName, styles.name]}>{module.name}</Text>
+          <Average
+            locale={locale}
+            label={content.averageLabel}
+            mark={knownMark(locale, report?.modules[index]?.average)}
+            missing={module.average}
+          />
+        </View>
+        <Text style={guide.muted}>
+          {`${content.coefficientLabel} ${module.coefficient} · ${content.creditsUnitLabel} ${module.credits}`}
+        </Text>
+      </View>
+    </Fragment>
+  )
+
+  return (
+    <View>
+      <View style={[styles.row, styles.subtotal]}>
+        <View style={styles.line}>
+          <Text style={[guide.rowModule, styles.name]}>
+            {unit.name}
+            {unit.nature === null ? null : <Text style={guide.muted}> — {unit.nature}</Text>}
+          </Text>
+          <Average
+            locale={locale}
+            label={content.averageLabel}
+            mark={knownMark(locale, report?.average)}
+            missing={unit.average}
+          />
+        </View>
+        <Text style={guide.muted}>
+          {`${content.creditsUnitLabel} ${unit.credits} · ${content.creditsLabel} ${unit.creditsEarned}`}
+        </Text>
+      </View>
+      {unit.modules.map(row)}
+    </View>
+  )
+}
+
+const useStyles = themedStyles((colours) => ({
+  row: { gap: 4, padding: space.xs },
+  line: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: space.xs,
+    justifyContent: 'space-between',
   },
-  name: {
-    color: COLORS.ink,
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  unit: {
-    gap: SPACING.tight,
-    paddingTop: SPACING.small,
-    paddingStart: SPACING.medium,
-  },
-  unitName: {
-    color: COLORS.ink,
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  module: {
-    gap: SPACING.tight,
-    paddingTop: SPACING.tight,
-    paddingStart: SPACING.medium,
-  },
-  moduleName: {
-    color: COLORS.ink,
-    fontSize: 14,
-  },
-  muted: {
-    color: COLORS.muted,
-    fontSize: 14,
-    fontWeight: '400',
-  },
-})
+  name: { flex: 1 },
+  note: { ...type.body, color: colours.ink, fontWeight: '700' },
+  plain: { gap: space.xs, padding: space.md },
+  facts: { flexBasis: '100%', gap: 4 },
+  fact: { ...type.label },
+  decision: { ...type.section },
+  onBar: { color: colours['on-bar'] },
+  period: { gap: space.xs },
+  noUnits: { padding: space.xs },
+  periodName: { ...type.section, color: colours.ink, paddingHorizontal: space.xs, paddingTop: space.xs },
+  subtotal: { backgroundColor: colours.locator, borderRadius: radius.row },
+  moduleName: { ...type.body, color: colours.ink, fontWeight: '600' },
+}))

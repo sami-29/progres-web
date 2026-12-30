@@ -1,21 +1,15 @@
 import type { PeriodReport } from '@progres/client'
+import { gradeResult } from '@progres/hooks/grades'
 import { formatScore, interpolate, pickLocalized, type Locale } from '@progres/i18n'
 import { useState } from 'preact/hooks'
 import { messages } from '../copy'
-import { clampScore, simulateTranscript } from './releveSimulator'
-
-const HIGHEST_FAIL = 9.99
+import { Grade } from './Grade'
+import { clampScore, parseScore, simulateTranscript } from './releveSimulator'
 
 export interface ReleveSimulatorProps {
   readonly locale: Locale
   readonly periods: readonly PeriodReport[]
   readonly onClose: () => void
-}
-
-const formatAvg = (locale: Locale, value: number | null, fallback: string): string => {
-  if (value === null) return fallback
-  const shown = value < 10 ? Math.min(value, HIGHEST_FAIL) : value
-  return formatScore(locale, shown)
 }
 
 /**
@@ -26,13 +20,35 @@ export function ReleveSimulator({ locale, periods, onClose }: ReleveSimulatorPro
   const copy = messages[locale].releve
   const simCopy = messages[locale].simulator
   const [overrides, setOverrides] = useState<Record<string, number>>({})
+  // What a field shows while it has focus: the student's own keystrokes, "12," included.
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
   const result = simulateTranscript(periods, overrides)
   const hasChanges = Object.keys(overrides).length > 0
 
+  const average = (value: number | null) =>
+    value === null ? copy.notProvided : <Grade locale={locale} score={value} worded />
+
+  const verdict = (score: number) => {
+    const result = gradeResult(score)
+    return <span data-result={result}>{messages[locale].grades[result]}</span>
+  }
+
   const update = (key: string, raw: string): void => {
-    const parsed = Number.parseFloat(raw)
-    if (!Number.isFinite(parsed)) return
+    setDrafts((prev) => ({ ...prev, [key]: raw }))
+    const parsed = parseScore(raw)
+    if (parsed === null) return
     setOverrides((prev) => ({ ...prev, [key]: clampScore(parsed) }))
+  }
+
+  const settle = (key: string): void =>
+    setDrafts((prev) => {
+      const { [key]: _written, ...rest } = prev
+      return rest
+    })
+
+  const reset = (): void => {
+    setOverrides({})
+    setDrafts({})
   }
 
   return (
@@ -42,7 +58,7 @@ export function ReleveSimulator({ locale, periods, onClose }: ReleveSimulatorPro
       data-print-hide="true"
       aria-labelledby="releve-sim-title"
     >
-      <div class="releve-simulator-header">
+      <div class="releve-simulator-header guide-sheet">
         <div>
           <h2 id="releve-sim-title">{simCopy.title}</h2>
           <p>{simCopy.disclaimer}</p>
@@ -50,22 +66,23 @@ export function ReleveSimulator({ locale, periods, onClose }: ReleveSimulatorPro
         <div class="releve-simulator-actions">
           <button
             type="button"
+            class="guide-capsule"
             disabled={!hasChanges}
-            onClick={() => setOverrides({})}
+            onClick={reset}
           >
             {simCopy.reset}
           </button>
-          <button type="button" onClick={onClose}>
+          <button type="button" class="guide-capsule" onClick={onClose}>
             {simCopy.close}
           </button>
         </div>
       </div>
 
-      <dl class="releve-simulator-summary">
+      <dl class="releve-terms guide-sheet guide-ruled">
         {result.periods.length > 1 && (
           <div>
             <dt>{copy.annual}</dt>
-            <dd data-figure>{formatAvg(locale, result.annualAverage, copy.notProvided)}</dd>
+            <dd data-figure>{average(result.annualAverage)}</dd>
             <dd>
               {interpolate(simCopy.creditsPair, {
                 earned: String(result.annualCreditsEarned),
@@ -77,7 +94,7 @@ export function ReleveSimulator({ locale, periods, onClose }: ReleveSimulatorPro
         {result.periods.map((simPeriod, index) => (
           <div key={index}>
             <dt>{pickLocalized(simPeriod.period.period, locale) ?? copy.notProvided}</dt>
-            <dd data-figure>{formatAvg(locale, simPeriod.average, copy.notProvided)}</dd>
+            <dd data-figure>{average(simPeriod.average)}</dd>
             <dd>
               {interpolate(simCopy.creditsPair, {
                 earned: String(simPeriod.creditsEarned),
@@ -89,21 +106,21 @@ export function ReleveSimulator({ locale, periods, onClose }: ReleveSimulatorPro
       </dl>
 
       {result.periods.map((simPeriod, pIdx) => (
-        <div key={pIdx} class="releve-simulator-period">
+        <div key={pIdx} class="releve-simulator-period guide-sheet">
           <h3>{pickLocalized(simPeriod.period.period, locale) ?? copy.notProvided}</h3>
           {simPeriod.units.map((simUnit, uIdx) => (
             <div key={uIdx} class="releve-simulator-unit">
               <div class="releve-simulator-unit-head">
                 <strong>{pickLocalized(simUnit.unit.unit, locale) ?? copy.notProvided}</strong>
                 <span>
-                  {formatAvg(locale, simUnit.average, copy.notProvided)} ·{' '}
+                  {average(simUnit.average)} ·{' '}
                   {interpolate(simCopy.creditsPair, {
                     earned: String(simUnit.creditsEarned),
                     total: String(simUnit.creditsTotal),
                   })}
                 </span>
               </div>
-              <ul>
+              <ul class="guide-ruled">
                 {simUnit.modules.map((simMod) => {
                   const label = pickLocalized(simMod.module.module, locale) ?? copy.notProvided
                   const inputId = `sim-${simMod.key}`
@@ -113,15 +130,19 @@ export function ReleveSimulator({ locale, periods, onClose }: ReleveSimulatorPro
                         <bdi>{label}</bdi>
                         <span> ({copy.coefficientShort} {simMod.coefficient})</span>
                       </label>
+                      {simMod.score !== null && verdict(simMod.score)}
                       <input
                         id={inputId}
-                        type="number"
-                        min={0}
-                        max={20}
-                        step={0.25}
+                        type="text"
                         inputMode="decimal"
-                        value={simMod.score === null ? '' : simMod.score}
+                        dir="ltr"
+                        autocomplete="off"
+                        value={
+                          drafts[simMod.key] ??
+                          (simMod.score === null ? '' : formatScore(locale, simMod.score))
+                        }
                         onInput={(event) => update(simMod.key, event.currentTarget.value)}
+                        onBlur={() => settle(simMod.key)}
                       />
                     </li>
                   )

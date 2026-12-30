@@ -3,6 +3,7 @@ import { interpolate, messages, type Locale } from '@progres/i18n'
 import { describe, expect, it } from 'vitest'
 import { NOW, STALE_TIME, ccRow, examRow, period, text } from './fixtures'
 import { gradeDetailModel, type GradeDetailModel } from './gradeDetailModel'
+import { notesModel } from './notesModel'
 import type { NotesData } from './notesModel'
 
 const periods = [period(1, 'Semestre 1', 'السداسي 1')]
@@ -178,6 +179,21 @@ describe('Grade detail on the phone', () => {
     expect(model.appeal?.action).toBeNull()
   })
 
+  it('writes the deposit dates out, as the web does, never as MESRS sends them', () => {
+    const model = input({
+      data: data({
+        exam: [
+          examRow(101, 'Algorithmique', 'الخوارزميات', {
+            opens: '2026-10-25T08:00:00Z',
+            closes: '2026-11-03T15:00:00Z',
+          }),
+        ],
+        cc: [],
+      }),
+    })
+    expect(model.appeal?.window).toBe('Dépôt du Dimanche 25 octobre 2026 au Mardi 3 novembre 2026')
+  })
+
   it('says the window is closed once the deposit deadline has passed', () => {
     const past = new Date(NOW - 24 * 60 * 60 * 1000).toISOString()
     const model = input({
@@ -188,9 +204,7 @@ describe('Grade detail on the phone', () => {
     })
     expect(model.appeal?.kind).toBe('closed')
     expect(model.appeal?.gateCopy).toBe(messages.fr.gradeDetail.windowClosed)
-    expect(model.appeal?.window).toBe(
-      interpolate(messages.fr.gradeDetail.windowUntil, { to: past }),
-    )
+    expect(model.appeal?.window).toMatch(/^Dépôt jusqu’au [A-Z][a-z]+ \d+ octobre 2026$/u)
   })
 
   it('asks for confirmation before anything is sent, naming the module and the grade', () => {
@@ -283,5 +297,70 @@ describe('Grade detail on the phone', () => {
     expect(model.title).toBe(messages.ar.gradeDetail.title)
     expect(model.fiche?.title).toBe('الخوارزميات')
     expect(model.appeal?.reasons[0]?.label).toBe(messages.ar.gradeDetail.reasons.missingExam)
+  })
+})
+
+describe('Grade detail marks', () => {
+  it('gives each mark its verdict in words, in the locale format', () => {
+    const model = input({
+      data: data({
+        exam: [examRow(101, 'Algorithmique', 'الخوارزميات', { score: 9.999 })],
+        cc: [ccRow('Algorithmique', 'الخوارزميات', { score: 14.5 })],
+      }),
+    })
+    expect(model.fiche?.examScore).toBe('9,99')
+    expect(model.fiche?.examMark).toMatchObject({ result: 'fail', word: messages.fr.grades.fail })
+    expect(model.fiche?.ccScore).toBe('14,5')
+    expect(model.fiche?.ccMark).toMatchObject({ result: 'pass', word: messages.fr.grades.pass })
+  })
+
+  it('gives no verdict to an absent or ungraded mark', () => {
+    const model = input({
+      data: data({
+        exam: [examRow(101, 'Algorithmique', 'الخوارزميات', { score: null })],
+        cc: [ccRow('Algorithmique', 'الخوارزميات', { score: null, absent: true })],
+      }),
+    })
+    expect(model.fiche?.examMark).toBeNull()
+    expect(model.fiche?.ccMark).toBeNull()
+  })
+})
+
+describe('Grade detail opens the row Notes shows', () => {
+  const s1 = text('Semestre 1', 'السداسي 1')
+  const s2 = text('Semestre 2', 'السداسي 2')
+  const twoSittings: NotesData = {
+    enrollments: [],
+    currentYearCode: null,
+    periods: [period(1, 'Semestre 1', 'السداسي 1'), period(2, 'Semestre 2', 'السداسي 2')],
+    exam: [
+      examRow(101, 'Algorithmique', 'الخوارزميات', { score: 7, period: s1 }),
+      examRow(101, 'Algorithmique', 'الخوارزميات', { score: 14, period: s2 }),
+    ],
+    cc: [ccRow('Algorithmique', 'الخوارزميات', { score: 11, period: s2 })],
+  }
+
+  it('opens the second sitting of a module sat in two periods, with that period\'s marks', () => {
+    const notes = notesModel({
+      query: { status: 'success', data: twoSittings, dataUpdatedAt: NOW },
+      session: 'live',
+      online: true,
+      now: NOW,
+      staleTime: STALE_TIME,
+      gate: null,
+      locale: 'fr',
+      periodKey: '2',
+    })
+    const key = notes.rows[0]?.key
+    expect(key).toBe('101.semestre-2')
+
+    const fiche = input({ data: twoSittings, moduleKey: key }).fiche
+    expect(fiche?.examScore).toBe('14')
+    expect(fiche?.ccScore).toBe('11')
+    expect(fiche?.period).toBe('Semestre 2')
+  })
+
+  it('still opens a link made with the bare module id', () => {
+    expect(input({ data: twoSittings, moduleKey: '101' }).fiche?.examScore).toBe('7')
   })
 })

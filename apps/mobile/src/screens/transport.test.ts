@@ -1,9 +1,9 @@
 import type { SetramCard, TransportRequest } from '@progres/client'
 import { LOCALES, messages } from '@progres/i18n'
+import { hasSetramCard } from '@progres/hooks'
 import { describe, expect, it } from 'vitest'
 import {
   TRANSPORT_STATES,
-  hasSetramCard,
   transportGate,
   transportIsEmpty,
   transportText,
@@ -15,13 +15,13 @@ const request = (overrides: Partial<TransportRequest> = {}): TransportRequest =>
   id: 1,
   requestedAt: '2026-09-30',
   cardExpiresAt: '2027-06-30',
-  qrCode: '/checkTransport/enrolment-12',
+  qrCode: '/checkTransport/enrollment-12',
   paid: true,
   ...overrides,
 })
 
 const card = (overrides: Partial<SetramCard> = {}): SetramCard => ({
-  qrCode: '/checkTransport/enrolment-12',
+  qrCode: '/checkTransport/enrollment-12',
   expiresAt: '2027-06-30',
   ...overrides,
 })
@@ -29,7 +29,7 @@ const card = (overrides: Partial<SetramCard> = {}): SetramCard => ({
 const data = (overrides: Partial<TransportData> = {}): TransportData => ({
   request: request(),
   card: card(),
-  wilaya: 'Alger',
+  wilaya: '16',
   ...overrides,
 })
 
@@ -58,9 +58,15 @@ describe('mobile Transport', () => {
   it('shows the SETRAM card, the request status and the wilaya, all read-only', () => {
     const view = transportView('fr', data())
 
-    expect(view.card).toEqual({ qr: '/checkTransport/enrolment-12', expiresAt: '2027-06-30' })
-    expect(view.request).toEqual({ status: messages.fr.transport.activated, requestedAt: '2026-09-30' })
+    // Dates and the wilaya are written out, as the web writes them, never as MESRS sends them.
+    expect(view.card).toEqual({ qr: '/checkTransport/enrollment-12', expiresAt: 'Mercredi 30 juin 2027' })
+    expect(view.request).toEqual({
+      status: messages.fr.transport.activated,
+      requestedAt: 'Mercredi 30 septembre 2026',
+    })
     expect(view.wilaya).toBe('Alger')
+    expect(transportView('ar', data()).wilaya).toBe('الجزائر')
+    expect(transportView('fr', data({ wilaya: '99' })).wilaya).toBe('Code de wilaya inconnu (99)')
     expect(Object.keys(view)).not.toContain('renew')
   })
 

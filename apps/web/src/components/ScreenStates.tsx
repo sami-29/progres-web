@@ -48,16 +48,20 @@ export function ScreenLoading({ locale, frame, cardTitle }: ScreenStateProps) {
       aria-busy={true}
     >
       {frame === undefined ? (
-        // The skeleton reserves the body so the content does not drop into an empty card.
+        // The skeleton reserves the terms as they finish, so nothing drops into an empty card.
         <section class={cguClasses.card}>
           <header class={cguClasses.header}>
             <h1 class={cguClasses.title}>{cardTitle}</h1>
           </header>
           <div class={cguClasses.body}>
-            <p class={cguClasses.status} role="status">
+            <p class="sr-only" role="status">
               {loading}
             </p>
-            <ScreenSkeleton />
+            <div class="screen-skeleton" data-skeleton="terms" aria-hidden="true">
+              <span data-placeholder="" />
+              <span data-placeholder="" />
+              <span data-placeholder="" />
+            </div>
           </div>
         </section>
       ) : (

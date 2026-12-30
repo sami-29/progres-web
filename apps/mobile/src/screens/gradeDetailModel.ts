@@ -6,11 +6,12 @@ import {
   type LocalizedText,
   type ModuleId,
 } from '@progres/client'
-import { interpolate, messages, pickLocalized, type Locale } from '@progres/i18n'
+import { appealWindowText, formatScore, interpolate, messages, pickLocalized, type Locale } from '@progres/i18n'
 import { appealBlockedReason } from './appealWrite'
 import type { AppealStage } from './appealWrite'
 import { screenChrome, type ScreenChrome } from './chrome'
-import { ccModuleKeys, withCcPeriod } from '@progres/hooks'
+import { knownMark, type Mark } from './mark'
+import { findModuleGrades, joinModuleGrades, moduleHue } from '@progres/hooks'
 import { resolveState, stateData, type QueryInput } from './model'
 import type { NotesData } from './notesModel'
 
@@ -60,11 +61,16 @@ export interface GradeFiche {
   readonly moduleId: ModuleId | null
   readonly codeLabel: string
   readonly title: string
+  /** The module's hue in the colour key; `null` for a module with no name. */
+  readonly hue: number | null
   readonly period: string | null
   readonly examLabel: string
   readonly ccLabel: string
   readonly examScore: string
   readonly ccScore: string
+  /** Each score's verdict; `null` for an absent or ungraded mark. */
+  readonly examMark: Mark | null
+  readonly ccMark: Mark | null
   readonly coefficientLabel: string
   readonly coefficient: string
   readonly outOf: string
@@ -117,17 +123,16 @@ export type GradeDetailInput = QueryInput<NotesData> & {
 }
 
 /**
- * The module a row is keyed by. An exam row is keyed by `rattachementMcId`; a CC row carries no
- * module id, so it is keyed by its module's exam row, or by its position when it has none. The
- * same key the notes list opens is the one resolved here.
+ * The module a Notes row links to, by the key `joinModuleGrades` gives it, so a row opens exactly
+ * the marks it shows: a module sat in two periods opens each period's own. A link made with the
+ * bare module id, or with `cc-N`, still lands on the module that holds the mark.
  */
 export function findModule(data: NotesData, moduleKey: string): ModuleRows | null {
-  const examRows = withCcPeriod(data.exam, data.cc)
-  const exam = examRows.find((row) => String(row.moduleId) === moduleKey) ?? null
-  const keys = ccModuleKeys(examRows, data.cc)
-  const cc = data.cc.find((_row, index) => keys[index] === moduleKey) ?? null
-  if (exam === null && cc === null) return null
-  return { exam, cc, period: exam?.period ?? cc?.period ?? null }
+  const row = findModuleGrades(joinModuleGrades(data.exam, data.cc), moduleKey)
+  if (row === null) return null
+  const exam = row.exam[0] ?? null
+  const cc = row.cc[0] ?? null
+  return { exam, cc, period: row.period ?? exam?.period ?? cc?.period ?? null }
 }
 
 const depositWindow = (exam: ExamGrade | null): AppealWindow | null => {
@@ -156,23 +161,17 @@ export function appealOf(rows: ModuleRows, now: number): AppealView {
   return { kind: 'allowed', window }
 }
 
+const markOfRow = (row: ExamGrade | CcGrade | null, locale: Locale): Mark | null =>
+  row === null || ('absent' in row && row.absent) ? null : knownMark(locale, row.score)
+
 const scoreText = (row: ExamGrade | CcGrade | null, locale: Locale): string => {
   const self = messages[locale].gradeDetail
-  if (row === null) return self.notGraded
-  if ('absent' in row && row.absent) return self.absent
-  if (row.score === null) return self.notGraded
-  return String(row.score)
+  if (row !== null && 'absent' in row && row.absent) return self.absent
+  return markOfRow(row, locale)?.figure ?? self.notGraded
 }
 
-const windowText = (window: AppealWindow | null, locale: Locale): string | null => {
-  if (window === null) return null
-  const self = messages[locale].gradeDetail
-  if (window.opens !== null && window.closes !== null) {
-    return interpolate(self.window, { from: window.opens, to: window.closes })
-  }
-  if (window.closes !== null) return interpolate(self.windowUntil, { to: window.closes })
-  return interpolate(self.windowFrom, { from: window.opens ?? '' })
-}
+const windowText = (window: AppealWindow | null, locale: Locale): string | null =>
+  appealWindowText(window, locale, messages[locale].gradeDetail)
 
 const gateCopyOf = (kind: AppealView['kind'], locale: Locale): string | null => {
   const self = messages[locale].gradeDetail
@@ -221,16 +220,19 @@ export function gradeDetailModel(input: GradeDetailInput): GradeDetailModel {
     moduleId: rows.exam?.moduleId ?? null,
     codeLabel: self.code,
     title: moduleName,
+    hue: moduleHue(rows.exam?.module ?? rows.cc?.module),
     period: pickLocalized(rows.period, input.locale),
     examLabel: self.exam,
     ccLabel: self.controleContinu,
     examScore: scoreText(rows.exam, input.locale),
     ccScore: scoreText(rows.cc, input.locale),
+    examMark: markOfRow(rows.exam, input.locale),
+    ccMark: markOfRow(rows.cc, input.locale),
     coefficientLabel: self.coefficient,
     coefficient:
       rows.exam === null || rows.exam.coefficient === null
         ? self.notProvided
-        : String(rows.exam.coefficient),
+        : formatScore(input.locale, rows.exam.coefficient),
     outOf: self.outOf,
   }
 

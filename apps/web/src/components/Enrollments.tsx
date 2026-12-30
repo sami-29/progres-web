@@ -5,7 +5,7 @@ import {
   type SessionIdentity,
   type StudentUuid,
 } from '@progres/client'
-import { formatDate, interpolate, pickLocalized, type Locale } from '@progres/i18n'
+import { formatDate, groupLine, interpolate, pickLocalized, type Locale } from '@progres/i18n'
 import { messages } from '../copy'
 import { browserKeyValueStore } from '@progres/hooks/persistence'
 import {
@@ -56,33 +56,56 @@ export interface EnrollmentsProps {
   signIn?: string
 }
 
-/** One enrolment's own group and section, read once per enrolment. */
+/** One enrollment's own group and section, read once per enrollment. */
 interface ScreenData {
   readonly enrollments: readonly Enrollment[]
   readonly currentYearCode: string | null
   readonly groups: ReadonlyMap<number, readonly Group[]>
 }
 
-/** The student's own label for the enrolment; MESRS ships French and Arabic, never English. */
+/** The student's own label for the enrollment; MESRS ships French and Arabic, never English. */
 const fieldLabel = (entry: Enrollment, locale: Locale): string => {
   return pickLocalized(entry.program.field, locale) ?? ''
 }
 
-const KNOWN_GROUP_PREFIX = /^(?:groupe?|section|الفوج|القسم)(?:\s|$)/iu
-
-const formatGroupPart = (label: string, value: string | null): string | null => {
-  const trimmed = value?.trim() ?? ''
-  if (trimmed === '') return null
-  if (KNOWN_GROUP_PREFIX.test(trimmed)) return trimmed
-  if (trimmed.toLowerCase().startsWith(label.toLowerCase())) {
-    const rest = trimmed.slice(label.length)
-    if (rest === '' || /^\s/u.test(rest)) return trimmed
+/**
+ * The status on the field: the current year's enrollment, whichever year is being read. With no
+ * current year published it is the latest one, and the year beside it says which.
+ */
+function CurrentEnrollment({ locale, data }: { readonly locale: Locale; readonly data: ScreenData }) {
+  const year = data.currentYearCode
+  const current =
+    year === null ? data.enrollments[0] : data.enrollments.find((entry) => entry.yearCode === year)
+  if (current === undefined) {
+    return (
+      <div class="enrollments-current guide-field-content">
+        <p class="guide-display" data-sentence="">
+          {interpolate(messages[locale].gates.noEnrollment, { year: year ?? '' })}
+        </p>
+      </div>
+    )
   }
-  return `${label} ${trimmed}`
+  const level = pickLocalized(current.level, locale)
+  return (
+    <div class="enrollments-current guide-field-content">
+      <p class="guide-display">
+        <bdi>{fieldLabel(current, locale) || current.yearCode}</bdi>
+      </p>
+      <p>
+        <bdi dir="ltr">{current.yearCode ?? ''}</bdi>
+        {level === null ? null : (
+          <>
+            {' · '}
+            <bdi>{level}</bdi>
+          </>
+        )}
+      </p>
+    </div>
+  )
 }
 
 /**
- * Mes inscriptions: current and past enrolments with the group and section each one carries,
+ * Mes inscriptions: current and past enrollments with the group and section each one carries,
  * and the one place where the year selection is written. The selection is persisted, so a
  * reload comes back to the same year, and it is what every academic query key is built from.
  */
@@ -123,7 +146,7 @@ function EnrollmentsBody(props: EnrollmentsProps & { readonly boot: Boot<Enrollm
       const currentYearCode = year?.code ?? null
       const ordered = orderEnrollments(enrollments, currentYearCode)
       const groups = new Map<number, readonly Group[]>()
-      // One request per enrolment, and one that fails leaves that row without its group rather
+      // One request per enrollment, and one that fails leaves that row without its group rather
       // than emptying the screen.
       await Promise.all(
         ordered.map(async (entry) => {
@@ -146,7 +169,7 @@ function EnrollmentsBody(props: EnrollmentsProps & { readonly boot: Boot<Enrollm
       )
       setQuery({
         status: 'success',
-        // No enrolment is Empty, not Ready with an empty list: the state contract separates them.
+        // No enrollment is Empty, not Ready with an empty list: the state contract separates them.
         data:
           ordered.length === 0 ? null : { enrollments: ordered, currentYearCode, groups },
         dataUpdatedAt: clock(),
@@ -204,7 +227,7 @@ function EnrollmentsBody(props: EnrollmentsProps & { readonly boot: Boot<Enrollm
       {data !== null && uuid !== null && state.kind !== 'error' && (
         <>
           {state.kind === 'cached' && (
-            <p role="status">
+            <p class="guide-cached" role="status">
               {interpolate(messages[props.locale].banner.offline, {
                 date: formatDate(props.locale, state.fetchedAt),
               })}
@@ -219,16 +242,13 @@ function EnrollmentsBody(props: EnrollmentsProps & { readonly boot: Boot<Enrollm
             onSelect={choose}
             enrollmentsHref={href(props.locale, 'enrollments')}
           />
-          <ol>
+          <CurrentEnrollment locale={props.locale} data={data} />
+          <ol class="guide-sheet guide-ruled">
             {data.enrollments.map((entry) => {
               const groups = data.groups.get(entry.id) ?? []
               const formattedGroups = groups.flatMap((entryGroup, index) => {
-                const parts = [
-                  formatGroupPart(copy.enrollments.group, entryGroup.name),
-                  formatGroupPart(copy.enrollments.section, entryGroup.section),
-                ].filter((part): part is string => part !== null)
-                if (parts.length === 0) return []
-                return [{ key: `${entry.id}-${entryGroup.id ?? index}`, text: parts.join(' ') }]
+                const text = groupLine(entryGroup, copy.enrollments)
+                return text === null ? [] : [{ key: `${entry.id}-${entryGroup.id ?? index}`, text }]
               })
               const isSelected = selected?.diaId === entry.id
               return (

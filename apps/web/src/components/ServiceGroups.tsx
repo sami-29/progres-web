@@ -96,7 +96,9 @@ export function ServiceGroups({
               : { 'aria-labelledby': `group-${group.key}` })}
           >
             {single || group.key === 'account' ? null : (
-              <Heading id={`group-${group.key}`}>{copy.accueil.groups[group.key]}</Heading>
+              <Heading id={`group-${group.key}`} class="guide-capsule" data-tone="neutral">
+                {copy.accueil.groups[group.key]}
+              </Heading>
             )}
             <ul>
               {group.rows.map((row) => (

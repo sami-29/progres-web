@@ -1,5 +1,6 @@
 import type { ExamScheduleEntry, SessionIdentity } from '@progres/client'
-import { formatDate, formatDayHeading, interpolate, pickLocalized, type Locale } from '@progres/i18n'
+import { formatDate, formatDayHeading, formatLongDate, interpolate, pickLocalized, type Locale } from '@progres/i18n'
+import { useEffect, useMemo, useState } from 'preact/hooks'
 import { messages } from '../copy'
 import { resolveFreshnessTier, staleTimeFor } from '@progres/hooks/freshness'
 import type { YearSelectionStore } from '@progres/hooks/selection'
@@ -9,6 +10,8 @@ import { bootScreen, type Boot } from '../session/boot'
 import type { WebQueryCache } from '../session/queryCache'
 import type { CguClient } from './CguGate'
 import { DataRegion } from './DataRegion'
+import { examStartsOf, untimedExamFrom } from '@progres/hooks/schedule'
+import { LiveExamCountdown } from './ExamCountdown'
 import { StateView } from './ScreenStates'
 import { YearBar, type YearBarEnrollment } from './YearBar'
 import { frameFor, SCREEN_CLASS } from './ScreenFrame'
@@ -131,27 +134,25 @@ export function groupExams(
   })
 }
 
-
 function ExamLine(props: { locale: Locale; entry: ExamScheduleEntry; duration: string }) {
   const { entry, locale } = props
   const module = moduleSubject(entry.module, locale)
   return (
-    <li data-exam-start={entry.startsAt ?? ''}>
+    <li class="exam-row guide-exam" data-exam-start={entry.startsAt ?? ''}>
       {module !== null && (
-        <span>
+        <span class="exam-module">
           <ModuleDot module={entry.module} />
           {module}
         </span>
       )}
-      {entry.startsAt !== null && <span> <bdi dir="ltr">{entry.startsAt}</bdi></span>}
+      {entry.startsAt !== null && <bdi class="exam-start" dir="ltr">{entry.startsAt}</bdi>}
       {entry.durationMinutes !== null && (
-        <span> {interpolate(props.duration, { minutes: String(entry.durationMinutes) })}</span>
+        <span class="exam-duration">
+          {interpolate(props.duration, { minutes: String(entry.durationMinutes) })}
+        </span>
       )}
       {entry.room !== null && (
-        <span>
-          {' '}
-          <bdi>{entry.room}</bdi>
-        </span>
+        <bdi class="exam-room guide-capsule" data-tone="room">{entry.room}</bdi>
       )}
     </li>
   )
@@ -159,7 +160,7 @@ function ExamLine(props: { locale: Locale; entry: ExamScheduleEntry; duration: s
 
 /**
  * Planning examens: every sitting grouped by date, then by period, read from the offer and level
- * the selected enrolment belongs to. A past year reads like any other.
+ * the selected enrollment belongs to. A past year reads like any other.
  */
 export function ExamSchedule(props: ExamScheduleProps) {
   const frame = frameFor('examSchedule', 'list', messages[props.locale].examSchedule.title)
@@ -171,7 +172,8 @@ export function ExamSchedule(props: ExamScheduleProps) {
 function ExamScheduleBody(props: ExamScheduleProps & { readonly boot: Boot<ExamScheduleClient> }) {
   const copy = messages[props.locale]
   const self = copy.examSchedule
-  const clock = props.now ?? Date.now
+  const now = (props.now ?? Date.now)()
+  const [, setTick] = useState(0)
 
   const online = props.boot.online
   const { scope, query, choose, retry } = useSchedule<ExamScheduleClient, readonly ExamScheduleEntry[]>(
@@ -183,13 +185,13 @@ function ExamScheduleBody(props: ExamScheduleProps & { readonly boot: Boot<ExamS
     query,
     session: 'live',
     online,
-    now: clock(),
+    now,
     staleTime: staleTimeFor(
       resolveFreshnessTier('slow', scope?.selected?.yearCode ?? null, scope?.currentYearCode ?? null),
     ),
     platform: 'web',
     gate:
-      scope !== null && scope.enrollments.length === 0 ? { reason: 'no-enrolment' } : null,
+      scope !== null && scope.enrollments.length === 0 ? { reason: 'no-enrollment' } : null,
   })
 
   const data =
@@ -197,6 +199,9 @@ function ExamScheduleBody(props: ExamScheduleProps & { readonly boot: Boot<ExamS
       ? resolved.data
       : null
   const exams = data ?? []
+  const starts = useMemo(() => examStartsOf(data ?? []), [data])
+  const next = starts.find(({ at }) => at > now)
+  const lead = next ?? untimedExamFrom(exams, now)
 
   const cause =
     resolved.kind !== 'error' ? null : online ? self.errorDetail : self.offlineDetail
@@ -222,7 +227,7 @@ function ExamScheduleBody(props: ExamScheduleProps & { readonly boot: Boot<ExamS
       : groupExams(exams, props.locale, {
           periodUnknown: self.periodUnknown,
           dateUnknown: self.dateUnknown,
-        }, clock())
+        }, now)
 
   return (
     <main
@@ -231,9 +236,9 @@ function ExamScheduleBody(props: ExamScheduleProps & { readonly boot: Boot<ExamS
       data-states={EXAM_SCHEDULE_STATES.join(' ')}
       aria-busy={resolved.kind === 'loading'}
     >
-      <h1>{self.title}</h1>
+      <h1 class="sr-only">{self.title}</h1>
 
-      {scope !== null && (
+      {scope !== null ? (
         <YearBar
           locale={props.locale}
           uuid={scope.uuid}
@@ -243,15 +248,28 @@ function ExamScheduleBody(props: ExamScheduleProps & { readonly boot: Boot<ExamS
           onSelect={choose}
           enrollmentsHref={href(props.locale, 'enrollments')}
         />
-      )}
+      ) : resolved.kind === 'loading' ? (
+        <span class="screen-skeleton-bar" aria-hidden="true" />
+      ) : null}
 
-      {banner !== null && <p role="status">{banner}</p>}
+      {banner !== null && <p class="guide-cached" role="status">{banner}</p>}
 
       <DataRegion
         locale={props.locale}
         busy={resolved.kind === 'loading'}
-        placeholder={<StateView kind="loading" rows={4} />}
+        placeholder={
+          <>
+            <div class="guide-skeleton-field" aria-hidden="true" />
+            <StateView kind="loading" rows={4} />
+          </>
+        }
       >
+        {lead === undefined && (data !== null || resolved.kind === 'empty') && (
+          <div class="exam-lead guide-field-content">
+            <p class="guide-display">{self.noUpcoming}</p>
+          </div>
+        )}
+
         {cause !== null && (
           <StateView
             kind="error"
@@ -262,6 +280,32 @@ function ExamScheduleBody(props: ExamScheduleProps & { readonly boot: Boot<ExamS
         )}
 
         {resolved.kind === 'empty' && <StateView kind="empty" message={self.empty} />}
+
+        {lead !== undefined && (
+          <div class="exam-lead guide-field-content">
+            <p class="guide-display">
+              {moduleSubject(lead.entry.module, props.locale) ?? copy.accueil.schedule.nextExam}
+            </p>
+            <p class="exam-lead-meta">
+              <time dateTime={next === undefined ? lead.entry.date ?? '' : new Date(lead.at).toISOString()}>
+                {formatLongDate(props.locale, lead.at, 'Africa/Algiers')}
+                {next !== undefined && <> <bdi dir="ltr">{next.entry.startsAt}</bdi></>}
+              </time>
+              {lead.entry.room !== null && (
+                <bdi class="guide-capsule" data-tone="room">{lead.entry.room}</bdi>
+              )}
+            </p>
+            {next !== undefined && (
+              <LiveExamCountdown
+                locale={props.locale}
+                at={next.at}
+                clock={props.now ?? Date.now}
+                // The exam began: redraw once so the field moves on to the next sitting.
+                onStarted={() => setTick((tick) => tick + 1)}
+              />
+            )}
+          </div>
+        )}
 
         {groups.length > 0 && (
           <div data-view="dates">

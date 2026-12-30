@@ -3,6 +3,7 @@ import { InvalidCredentialsError, asStudentUuid } from '@progres/client'
 import { LOCALES, messages } from '@progres/i18n'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { DEMO_LATEST_PERIOD } from '../demo/demoFacts'
 import { SignIn, type SignInProps } from './SignIn'
 
 const identity = {
@@ -62,8 +63,8 @@ const expectRunning = (text: string) => {
 
 afterEach(cleanup)
 
-describe('the sign-in screen in the reading-room world', () => {
-  it('opens with the masthead, the glass partition and the account line', () => {
+describe('the sign-in screen in the Guide Map world', () => {
+  it('opens with the masthead, then the task as display type on the field and the account line', () => {
     const { container } = renderScreen()
     const masthead = container.querySelector('header.masthead')
     expect(masthead).toBeTruthy()
@@ -71,18 +72,39 @@ describe('the sign-in screen in the reading-room world', () => {
     expect(product?.textContent).toBe(messages.fr.appName)
     expect(product?.getAttribute('lang')).toBe('fr')
     expect(product?.getAttribute('dir')).toBe('ltr')
-    expect(masthead?.querySelector('.ministry')?.textContent).toBe(
-      (messages.fr as unknown as Record<string, string>).ministry,
-    )
+    // The site is independent of the ministry, so its masthead names the product alone.
+    expect(masthead?.querySelector('.ministry')).toBeNull()
     expect(masthead?.querySelector('img')?.getAttribute('alt')).toBe('')
 
-    const partition = container.querySelector('.partition')
-    expect(partition?.getAttribute('aria-hidden')).toBe('true')
-    expect(partition?.querySelectorAll('.partition-grid > span')).toHaveLength(18)
+    // The task is the screen's display type, as the class in progress is on Accueil; the masthead
+    // alone names the product.
+    const lead = container.querySelector('.signin-lead')
+    const title = lead?.querySelector('h1.guide-display')
+    expect(title?.textContent).toBe(labels.title)
+    expect(screen.getByRole('region', { name: labels.title })).toBeTruthy()
+    expect(container.querySelector('.signin-mark')).toBeNull()
+    expect(container.querySelector('.partition')).toBeNull()
 
-    const account = container.querySelector('.signin-content p.account')?.textContent ?? ''
+    const account = lead?.querySelector('p.account')?.textContent ?? ''
     expect(account).toBe((labels as unknown as Record<string, string>).account)
     expect(account.length).toBeGreaterThan(0)
+  })
+
+  it('offers the demo on its own ink block, with the average its made-up student will see', () => {
+    renderScreen()
+    const block = screen.getByRole('region', { name: labels.demoTitle })
+    expect(block.classList.contains('signin-demo')).toBe(true)
+    expect(block.textContent).toContain(labels.demoBody)
+    // Her latest average, as Accueil will show it once the demo opens: figure, verdict, period.
+    expect(block.getAttribute('data-result')).toBe('pass')
+    const figure = block.querySelector('.signin-demo-figure')
+    expect(figure?.textContent).toContain('11,78')
+    expect(figure?.textContent).toContain(messages.fr.grades.pass)
+    expect(figure?.textContent).toContain(DEMO_LATEST_PERIOD.fr)
+    // Outside the form: the other way in is never part of the sign-in submission.
+    const demo = screen.getByRole('button', { name: labels.demo })
+    expect(block.contains(demo)).toBe(true)
+    expect(demo.closest('form')).toBeNull()
   })
 
   it('shows no running indicator while idle', () => {

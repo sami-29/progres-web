@@ -14,6 +14,7 @@ import {
   gateCss,
   screenFrameCss,
   shipsGateCss,
+  shipsGuideBlocks,
   signInCss,
 } from './theme'
 
@@ -150,29 +151,96 @@ describe('auth screen styling', () => {
   it('gives the required consent the weight and leaves "stay signed in" the quiet choice', () => {
     // The gate is what a student must act on, so it carries the box and the heavier label; the
     // optional remember option stays a plain 44px line, and enamel is still the submit's alone.
-    const rules = [...signInCss.matchAll(/\.remember-option[^{]*\{([^}]*)\}/g)].map(
-      (match) => match[1] ?? '',
-    )
-    const [option = '', box = ''] = rules
-
+    const rule = (selector: string): string => {
+      const start = signInCss.indexOf(`\n${selector} {`)
+      expect(start, selector).toBeGreaterThan(-1)
+      return signInCss.slice(start, signInCss.indexOf('}', start))
+    }
+    const option = rule('.remember-option')
     expect(option).toContain('min-block-size: 44px')
     expect(option).toContain('font-size: 15px')
     expect(option).toContain('font-weight: 700')
-    expect(box).toContain('inline-size: 20px')
-    expect(box).toContain('block-size: 20px')
-    for (const rule of rules) {
-      expect(rule).not.toContain('--action')
-      expect(rule).not.toMatch(physicalSide)
-      expect(rule).not.toContain('row-reverse')
-    }
 
-    const consent = [...signInCss.matchAll(/\.consent-option[^{]*\{([^}]*)\}/g)].map(
-      (match) => match[1] ?? '',
-    )
-    const [label = '', control = ''] = consent
+    const label = rule('.consent-option')
     expect(label).toContain('font-size: 15px')
     expect(label).toContain('font-weight: 800')
-    expect(control).toContain('inline-size: 22px')
+
+    // Both boxes are one drawn control, inked from the palette rather than the browser's accent.
+    const box = rule(':is(.remember-option, .consent-option) input')
+    expect(box).toContain('appearance: none')
+    expect(box).toContain('inline-size: 24px')
+    expect(box).toContain('block-size: 24px')
+    const boxes = [...signInCss.matchAll(/\.(?:remember|consent)-option[^{]*\{([^}]*)\}/g)].map(
+      (match) => match[1] ?? '',
+    )
+    for (const body of boxes) {
+      expect(body).not.toContain('--action')
+      expect(body).not.toMatch(physicalSide)
+      expect(body).not.toContain('row-reverse')
+    }
+
+    // The refusal and the notice under the box both start at the label's edge, past the box.
+    expect(rule('.consent-required')).toContain('padding-inline-start: 36px')
+    expect(rule('.privacy-notice')).toContain('padding-inline-start: 36px')
+  })
+})
+
+describe('the auth screens in the Guide Map world', () => {
+  it('ships both pages the core sheet alone', () => {
+    for (const screen of ['signIn', 'terms'] as const) {
+      expect(shipsGuideBlocks(screen), screen).toBe(false)
+    }
+  })
+
+  it('writes the ministry in ink on the CGU page, since only ink reads on the field', () => {
+    expect(cguCss).toContain('.masthead .ministry { color: var(--ink); }')
+    expect(signInCss).not.toContain('.ministry')
+  })
+
+  it('centres the single column between the phone and the two-column layout', () => {
+    const start = signInCss.indexOf('@media (max-width: 900px)')
+    const end = signInCss.indexOf('@media (max-width: 670px)', start)
+    expect(start).toBeGreaterThan(-1)
+    expect(end).toBeGreaterThan(start)
+    expect(signInCss.slice(start, end)).toContain('justify-content: center')
+  })
+
+  it('stacks the task, the form and the demo in reading order where two columns do not fit', () => {
+    const narrow = signInCss.slice(signInCss.indexOf('@media (max-width: 900px)'))
+    expect(narrow).toContain('grid-template-areas: "lead" "work" "demo"')
+  })
+
+  it('keeps the sign-in frame put in Arabic, with only the text inside running right to left', () => {
+    // PRODUCT.md: the field, the split and the blocks hold their side in every language.
+    expect(signInCss).toContain('.signin-layout { direction: ltr; }')
+    expect(signInCss).toContain('[dir="rtl"] .signin-layout > * { direction: rtl; }')
+    expect(signInCss).toContain('[dir="rtl"]:has(.signin-layout) .coast { direction: ltr;')
+  })
+
+  it('gives the sign-in and terms controls the Guide Map capsule', () => {
+    for (const selector of ['.field input', '.primary', '.demo-button']) {
+      const rule = signInCss.slice(signInCss.indexOf(`\n${selector} {`))
+      expect(rule.slice(0, rule.indexOf('}')), selector).toContain('var(--capsule-radius)')
+    }
+    expect(gateCss).toContain('var(--capsule-radius)')
+    expect(gateCss).toContain('var(--sheet-radius)')
+  })
+
+  it('reserves the terms as they finish: the intro lines, then the action', () => {
+    const html = render(
+      <CguPage
+        locale="fr"
+        next="/fr/"
+        signIn="/fr/connexion"
+        client={cguClient}
+        isOnline={() => true}
+        onLeave={() => undefined}
+      />,
+    )
+
+    expect(html).toContain('data-skeleton="terms"')
+    expect(html.match(/data-placeholder/g)).toHaveLength(3)
+    expect(html).not.toContain('screen-skeleton-row')
   })
 })
 

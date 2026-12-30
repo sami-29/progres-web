@@ -1,7 +1,7 @@
 import type { Enrollment, Student } from '@progres/client'
-import { interpolate, type Locale } from '@progres/i18n'
+import { CARD_PRINT, cardArabic as arabic, interpolate, type Locale } from '@progres/i18n'
 import { messages } from '../copy'
-import { arabic, CARD_PRINT, CardField, CardQr, IdentityRows, PrintCard } from './PrintCard'
+import { CardField, CardQr, IdentityRows, PrintCard } from './PrintCard'
 import { nameOf } from './studentName'
 
 /** The identity facts the card prints; `Student` fits it. */
@@ -11,13 +11,13 @@ export interface StudentCardProps {
   locale: Locale
   /** The student the card belongs to; `null` while the screen has no identity to print. */
   student: StudentCardIdentity | null
-  /** The selected enrolment; `null` when the student has none. */
+  /** The selected enrollment; `null` when the student has none. */
   enrollment: Pick<Enrollment, 'program' | 'yearCode' | 'registrationNumber'> | null
   /** A `data:` URL, or `null` when MESRS has no photo on file. */
   photo: string | null
   /** The establishment's logo as a `data:` URL; `null` prints the ministry crest. */
   logo: string | null
-  /** The enrolment QR as inline SVG markup, or `null` when the enrolment carries no uuid. */
+  /** The enrollment QR as inline SVG markup, or `null` when the enrollment carries no uuid. */
   qr: string | null | undefined
 }
 

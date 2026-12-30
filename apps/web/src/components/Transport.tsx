@@ -3,7 +3,7 @@ import {
   type TransportRequest,
   type StudentUuid,
 } from '@progres/client'
-import { type Locale } from '@progres/i18n'
+import { formatWilaya, readableDate, type Locale } from '@progres/i18n'
 import { messages } from '../copy'
 import type { YearSelectionStore } from '@progres/hooks/selection'
 import type { ScreenGate, ScreenState } from '@progres/hooks/state'
@@ -18,9 +18,7 @@ import {
   type AcademicScope,
 } from './AcademicScreen'
 import { SCREEN_CLASS } from './ScreenFrame'
-import { hasSetramCard } from './setramCard'
-import { readableDate } from './readableDate'
-import { formatWilaya } from './wilayas'
+import { hasSetramCard, readTransportFacts, type TransportFacts } from '@progres/hooks/transportFacts'
 
 /** Transport is read-only; it declares the contract's set and both of its gates. */
 export const TRANSPORT_STATES = [
@@ -95,23 +93,11 @@ function SetramQr(props: SetramQrProps) {
   )
 }
 
-interface TransportData {
-  readonly request: TransportRequest | null
-  readonly card: SetramCard | null
-  readonly wilaya: string | null
-}
+type TransportData = TransportFacts
 
-const loadTransport = async (
-  client: TransportClient,
-  scope: AcademicScope,
-): Promise<TransportData> => {
-  const [request, card, wilaya] = await Promise.all([
-    client.getTransportRequest(scope.uuid, scope.diaId),
-    client.getSetramCard(scope.uuid, scope.diaId),
-    client.getRegistrationWilaya(scope.diaId),
-  ])
-  return { request, card, wilaya }
-}
+/** The one entry both apps store under `keys.transportFacts`, which Cartes reads too. */
+const loadTransport = (client: TransportClient, scope: AcademicScope): Promise<TransportData> =>
+  readTransportFacts(client, scope.uuid, scope.diaId)
 
 const isEmpty = (data: TransportData): boolean =>
   data.request == null && data.card == null && data.wilaya == null
@@ -139,61 +125,78 @@ export function Transport(props: TransportProps) {
       ? { reason: 'transport-not-activated' }
       : null
 
+  /** The request status on the field, from `demandeTransport`; MESRS may have no request. */
+  const standing = (request: TransportRequest | null): ComponentChildren => (
+    <section class="transport-standing guide-field-content" aria-labelledby="transport-request">
+      <h2 id="transport-request">{copy.request}</h2>
+      {request == null ? (
+        <p class="guide-display" data-sentence="">
+          {copy.noRequest}
+        </p>
+      ) : (
+        <dl>
+          <dt class="sr-only">{copy.status}</dt>
+          <dd class="guide-display">{statusLabel(request.paid)}</dd>
+          <dt>{copy.requestedAt}</dt>
+          <dd>{figure(request.requestedAt)}</dd>
+        </dl>
+      )}
+    </section>
+  )
+
   const body = (data: TransportData, state: ScreenState<TransportData>): ComponentChildren => {
     if (state.kind === 'gated') {
       return (
-        <p data-gate="transport-not-activated">{gates.transportNotActivated}</p>
+        <p
+          class="transport-standing guide-field-content guide-display"
+          data-gate="transport-not-activated"
+          data-sentence=""
+        >
+          {gates.transportNotActivated}
+        </p>
       )
     }
 
     return (
-      <div>
-        <section aria-labelledby="transport-setram">
-          <h2 id="transport-setram">{copy.setram}</h2>
-          {hasSetramCard(data.card) ? (
-            <figure data-qr={data.card.qrCode ?? ''}>
-              <figcaption>{copy.qr}</figcaption>
-              {data.card.qrCode === null ? (
-                <p>{copy.notProvided}</p>
-              ) : (
-                <SetramQr
-                  payload={data.card.qrCode}
-                  alt={copy.qr}
-                  renderQr={props.renderQr ?? drawQr}
-                />
-              )}
-              <dl>
-                <dt>{copy.expiresAt}</dt>
-                <dd>{figure(data.card.expiresAt)}</dd>
-              </dl>
-            </figure>
-          ) : (
-            <p>{copy.noSetram}</p>
-          )}
-        </section>
+      <div class="transport-body">
+        {standing(data.request)}
 
-        <section aria-labelledby="transport-request">
-          <h2 id="transport-request">{copy.request}</h2>
-          {data.request == null ? (
-            <p>{copy.noRequest}</p>
-          ) : (
-            <dl>
-              <dt>{copy.status}</dt>
-              <dd>{statusLabel(data.request.paid)}</dd>
-              <dt>{copy.requestedAt}</dt>
-              <dd>{figure(data.request.requestedAt)}</dd>
-            </dl>
-          )}
-        </section>
+        <div class="guide-sheet guide-ruled">
+          <section aria-labelledby="transport-setram">
+            <h2 id="transport-setram">{copy.setram}</h2>
+            {hasSetramCard(data.card) ? (
+              <figure data-qr={data.card.qrCode ?? ''}>
+                <figcaption>{copy.qr}</figcaption>
+                {data.card.qrCode === null ? (
+                  <p>{copy.notProvided}</p>
+                ) : (
+                  <SetramQr
+                    payload={data.card.qrCode}
+                    alt={copy.qr}
+                    renderQr={props.renderQr ?? drawQr}
+                  />
+                )}
+                <dl class="guide-ruled">
+                  <div>
+                    <dt>{copy.expiresAt}</dt>
+                    <dd>{figure(data.card.expiresAt)}</dd>
+                  </div>
+                </dl>
+              </figure>
+            ) : (
+              <p>{copy.noSetram}</p>
+            )}
+          </section>
 
-        <section aria-labelledby="transport-wilaya">
-          <h2 id="transport-wilaya">{copy.wilaya}</h2>
-          {data.wilaya == null ? (
-            <p>{copy.noWilaya}</p>
-          ) : (
-            <p>{formatWilaya(data.wilaya, locale, copy.unknownWilaya)}</p>
-          )}
-        </section>
+          <section aria-labelledby="transport-wilaya">
+            <h2 id="transport-wilaya">{copy.wilaya}</h2>
+            {data.wilaya == null ? (
+              <p>{copy.noWilaya}</p>
+            ) : (
+              <p>{formatWilaya(data.wilaya, locale, copy.unknownWilaya)}</p>
+            )}
+          </section>
+        </div>
       </div>
     )
   }
@@ -210,7 +213,7 @@ export function Transport(props: TransportProps) {
       empty={copy.empty}
       emptyDetail={copy.noSetram}
       load={loadTransport}
-      queryKey={(keys, scope) => keys.transport(scope.diaId)}
+      queryKey={(keys, scope) => keys.transportFacts(scope.diaId)}
       isEmpty={isEmpty}
       gateOf={gateOf}
       {...(props.cache === undefined ? {} : { cache: props.cache })}

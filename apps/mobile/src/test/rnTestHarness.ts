@@ -126,6 +126,7 @@ function commonDomProps(props: RnProps): Record<string, unknown> {
   if (props.disabled !== undefined) dom.disabled = props.disabled
   if (typeof flat.color === 'string') dom['data-color'] = flat.color
   if (typeof flat.backgroundColor === 'string') dom['data-bg'] = flat.backgroundColor
+  if (typeof flat.alignSelf === 'string') dom['data-align-self'] = flat.alignSelf
   return dom
 }
 
@@ -170,6 +171,7 @@ export function createReactNativeMock() {
     StyleSheet: {
       absoluteFill: {},
       create: <T extends Record<string, unknown>>(styles: T): T => styles,
+      flatten: flattenStyle,
       hairlineWidth: 1,
     },
     Text,
@@ -179,10 +181,24 @@ export function createReactNativeMock() {
   }
 }
 
+/** react-native-svg's source does not load in vitest; each part draws as its SVG namesake. */
+export function createSvgMock() {
+  const part =
+    (tag: string) =>
+    ({ children, testID, ...props }: { readonly children?: ReactNode; readonly testID?: string }) =>
+      createElement(tag, { ...props, 'data-testid': testID }, children)
+  return { default: part('svg'), Path: part('path'), Rect: part('rect'), Circle: part('circle') }
+}
+
 export function createSafeAreaMock() {
-  const SafeAreaView = (props: RnProps) =>
-    createElement('div', commonDomProps(props), props.children)
+  const SafeAreaView = (props: RnProps & { readonly edges?: readonly string[] }) =>
+    createElement(
+      'div',
+      { ...commonDomProps(props), 'data-edges': (props.edges ?? ['top', 'right', 'bottom', 'left']).join(' ') },
+      props.children,
+    )
   const SafeAreaProvider = (props: { readonly children?: ReactNode }) =>
     createElement('div', null, props.children)
-  return { SafeAreaProvider, SafeAreaView }
+  const useSafeAreaInsets = () => ({ top: 0, right: 0, bottom: 0, left: 0 })
+  return { SafeAreaProvider, SafeAreaView, useSafeAreaInsets }
 }

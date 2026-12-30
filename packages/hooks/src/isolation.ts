@@ -6,6 +6,30 @@ import type { KeyValueStore } from './persistence'
 
 export const CACHE_OWNER_KEY = 'progres.query-cache.owner'
 
+/** Whose copy an in-memory cache holds, read from its keys: nobody, one student, or several. */
+export type CacheOwner =
+  | { readonly kind: 'empty' }
+  | { readonly kind: 'student'; readonly uuid: string }
+  | { readonly kind: 'mixed' }
+
+/**
+ * The one student the cache's keys name (ADR 0004). A key that is not a student key, or a second
+ * student, makes the cache mixed; a disabled placeholder key names nobody and is skipped.
+ */
+export function cacheOwner(queryClient: Pick<QueryClient, 'getQueryCache'>): CacheOwner {
+  let student: string | null = null
+  for (const query of queryClient.getQueryCache().getAll()) {
+    const key: unknown = query.queryKey
+    if (!Array.isArray(key) || key[0] !== QUERY_KEY_PREFIX || typeof key[1] !== 'string') {
+      return { kind: 'mixed' }
+    }
+    if (isNoStudentKey(key)) continue
+    if (student === null) student = key[1]
+    else if (student !== key[1]) return { kind: 'mixed' }
+  }
+  return student === null ? { kind: 'empty' } : { kind: 'student', uuid: student }
+}
+
 /**
  * A cache written before the owner marker existed is still attributable by its keys. A disabled
  * placeholder key (`noStudentKey`) names no student, so it neither proves nor breaks ownership.

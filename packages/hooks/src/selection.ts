@@ -5,14 +5,14 @@ import type { KeyValueStore } from './persistence'
 /** The one persisted value behind every academic screen (ADR 0006). */
 export const YEAR_SELECTION_STORAGE_KEY = 'progres.year-selection'
 
-/** The year a student is reading. `diaId` is the enrolment; `yearCode` is what keys carry. */
+/** The year a student is reading. `diaId` is the enrollment; `yearCode` is what keys carry. */
 export interface YearSelection {
   readonly uuid: StudentUuid
   readonly diaId: number
   readonly yearCode: string | null
 }
 
-/** The per-enrolment facts a selection needs; `Enrollment` fits this. */
+/** The per-enrollment facts a selection needs; `Enrollment` fits this. */
 export interface SelectableEnrollment {
   readonly id: number
   readonly yearCode: string | null
@@ -28,7 +28,7 @@ export interface YearSelectionInput {
 const isCurrentYear = (entry: SelectableEnrollment, currentYearCode: string | null): boolean =>
   currentYearCode !== null && entry.yearCode === currentYearCode
 
-/** Newer year first; an enrolment whose year did not come back sorts last, never first. */
+/** Newer year first; an enrollment whose year did not come back sorts last, never first. */
 const byYearDescending = (a: SelectableEnrollment, b: SelectableEnrollment): number => {
   if (a.yearCode === b.yearCode) return 0
   if (a.yearCode === null) return 1
@@ -38,7 +38,7 @@ const byYearDescending = (a: SelectableEnrollment, b: SelectableEnrollment): num
 
 /**
  * The order Mes inscriptions lists: the current year first, then the past years newest first.
- * The same order answers "which enrolment does a screen default to".
+ * The same order answers "which enrollment does a screen default to".
  */
 export function orderEnrollments<T extends SelectableEnrollment>(
   enrollments: readonly T[],
@@ -53,7 +53,7 @@ export function orderEnrollments<T extends SelectableEnrollment>(
 }
 
 /**
- * The enrolment the screens read: the student's own choice while it still exists, otherwise the
+ * The enrollment the screens read: the student's own choice while it still exists, otherwise the
  * current academic year, otherwise the newest year. `null` when nothing is enrolled.
  */
 export function resolveYearSelection(input: YearSelectionInput): YearSelection | null {
@@ -133,3 +133,18 @@ export function createYearSelectionStore(options: YearSelectionStoreOptions): Ye
     },
   }
 }
+
+/** `2026/2027` and `2026-2027` name the same year; compare the digits only. */
+const yearDigits = (year: string): string => year.replace(/\D/gu, '')
+
+/**
+ * The selected year's entries, for a record MESRS lists every year of in one answer (Hébergement); a row with no year cannot be
+ * attributed to another one, so it stays rather than vanish.
+ */
+export const forYear = <T extends { readonly year: string | null }>(
+  rows: readonly T[],
+  yearCode: string | null,
+): readonly T[] =>
+  yearCode === null
+    ? rows
+    : rows.filter((row) => row.year === null || yearDigits(row.year) === yearDigits(yearCode))

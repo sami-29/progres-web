@@ -211,6 +211,47 @@ describe('CguGate', () => {
     expect(client.acceptTerms).not.toHaveBeenCalled()
   })
 
+  it('releases the screen offline when the saved copy shows the terms were accepted', async () => {
+    const client = fakeClient()
+    const saved = student(true)
+    const cachedStudent = vi.fn(async () => saved)
+    const { onAccepted } = renderGate({ client, isOnline: () => false, cachedStudent })
+
+    await waitFor(() => expect(onAccepted).toHaveBeenCalledWith(saved))
+    expect(cachedStudent).toHaveBeenCalledWith(UUID)
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(client.getStudent).not.toHaveBeenCalled()
+    expect(client.acceptTerms).not.toHaveBeenCalled()
+  })
+
+  it('stays blocked offline when the saved copy has no acceptance or cannot be read', async () => {
+    for (const cachedStudent of [
+      vi.fn(async () => null),
+      vi.fn(async () => student(false)),
+      vi.fn(async () => {
+        throw new Error('store unreadable')
+      }),
+    ]) {
+      const { onAccepted, unmount } = renderGate({ isOnline: () => false, cachedStudent })
+      await waitFor(() => expect(state()).toBe('offline'))
+      expect(screen.getByRole('alert').textContent).toBe(copy('fr').offline)
+      expect(onAccepted).not.toHaveBeenCalled()
+      unmount()
+    }
+  })
+
+  it('releases the screen from the saved copy when the read fails for lack of a network', async () => {
+    const client = fakeClient({
+      getStudent: vi.fn(async () => {
+        throw new UpstreamError(null)
+      }),
+    })
+    const saved = student(true)
+    const { onAccepted } = renderGate({ client, cachedStudent: async () => saved })
+
+    await waitFor(() => expect(onAccepted).toHaveBeenCalledWith(saved))
+  })
+
   it('does not send the acceptance while offline', async () => {
     let online = true
     const client = fakeClient()

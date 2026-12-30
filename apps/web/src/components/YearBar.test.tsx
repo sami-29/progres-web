@@ -8,6 +8,13 @@ import { YearBar, type YearBarEnrollment, type YearBarProps } from './YearBar'
 const UUID = asStudentUuid('3f0c8f0e-9b2a-4c1d-8f7e-2b6a5d4c3b1a')
 const CURRENT = '2026-2027'
 
+/** The wording the old read-only gate used, in every language. */
+const READ_ONLY_WORDING = {
+  fr: ['Lecture seule', 'Revenir à l’année en cours'],
+  en: ['Read-only', 'Back to the current year'],
+  ar: ['قراءة فقط', 'العودة إلى السنة الجارية'],
+} as const
+
 const enrollment = (
   diaId: number,
   yearCode: string,
@@ -40,7 +47,7 @@ const renderBar = (props: Partial<YearBarProps> = {}) => {
 afterEach(cleanup)
 
 describe('the year bar', () => {
-  it('shows a fixed label instead of a picker for a student with one enrolment', () => {
+  it('shows a fixed label instead of a picker for a student with one enrollment', () => {
     const single = enrollment(12, CURRENT, 'Génie civil')
     const { container } = renderBar({ enrollments: [single] })
 
@@ -60,7 +67,7 @@ describe('the year bar', () => {
     expect(screen.queryByRole('combobox')).toBeNull()
   })
 
-  it('offers every enrolment once there is a real choice, with the chosen one selected', () => {
+  it('offers every enrollment once there is a real choice, with the chosen one selected', () => {
     const { container } = renderBar()
 
     fireEvent.click(screen.getByRole('button'))
@@ -71,7 +78,7 @@ describe('the year bar', () => {
     expect(container.querySelector('[data-fixed="true"]')).toBeNull()
   })
 
-  it('reports the chosen enrolment, which is what makes the switch a new query key', () => {
+  it('reports the chosen enrollment, which is what makes the switch a new query key', () => {
     const { onSelect } = renderBar()
 
     fireEvent.click(screen.getByRole('button'))
@@ -81,23 +88,23 @@ describe('the year bar', () => {
     expect(onSelect).toHaveBeenCalledWith({ uuid: UUID, diaId: 11, yearCode: '2025-2026' })
   })
 
-  it('names why there is no year, with one way to choose an enrolment', () => {
+  it('names why there is no year, with one way to choose an enrollment', () => {
     const { container } = renderBar({ enrollments: [], selected: null })
 
     expect(screen.queryByRole('button')).toBeNull()
     expect(container.textContent).toContain(
-      interpolate(copy('fr').gates.noEnrolment, { year: CURRENT }),
+      interpolate(copy('fr').gates.noEnrollment, { year: CURRENT }),
     )
     const actions = screen.getAllByRole('link')
     expect(actions).toHaveLength(1)
-    expect(actions[0]?.textContent).toBe(copy('fr').gates.noEnrolmentAction)
+    expect(actions[0]?.textContent).toBe(copy('fr').gates.noEnrollmentAction)
     expect(actions[0]?.getAttribute('href')).toBe('/fr/inscriptions')
   })
 
   it('names no year at all when the current year has not resolved', () => {
     const { container } = renderBar({ enrollments: [], selected: null, currentYearCode: null })
 
-    expect(container.textContent).toContain(copy('fr').gates.noEnrolmentNoYear)
+    expect(container.textContent).toContain(copy('fr').gates.noEnrollmentNoYear)
     expect(screen.getAllByRole('link')).toHaveLength(1)
   })
 
@@ -111,10 +118,7 @@ describe('the year bar', () => {
     const trigger = screen.getByRole('button', { name: copy(locale).yearSelector.label })
     expect(trigger.textContent).toContain('2024-2025')
     expect(container.querySelector('[data-gate]')).toBeNull()
-    for (const wording of [
-      copy(locale).gates.historicalYearShort,
-      copy(locale).gates.historicalYearAction,
-    ]) {
+    for (const wording of READ_ONLY_WORDING[locale]) {
       expect(container.textContent, locale).not.toContain(wording)
     }
     expect(onSelect).not.toHaveBeenCalled()

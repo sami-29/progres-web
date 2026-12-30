@@ -9,7 +9,7 @@ import {
   type Group,
   type SessionIdentity,
 } from '@progres/client'
-import { LOCALES, messages } from '@progres/i18n'
+import { LOCALES, interpolate, messages } from '@progres/i18n'
 import {
   createYearSelectionStore,
   YEAR_SELECTION_STORAGE_KEY,
@@ -31,10 +31,10 @@ const identity: SessionIdentity = {
   expiresAt: null,
 }
 
-/** The enrolment rows as the client normalises them: the field is the filière. */
+/** The enrollment rows as the client normalises them: the field is the filière. */
 const enrollment = (id: number, yearCode: string, field = 'Informatique'): Enrollment => ({
   id: asEnrollmentId(id),
-  uuid: asEnrollmentUuid(`enrolment-${id}`),
+  uuid: asEnrollmentUuid(`enrollment-${id}`),
   yearCode,
   level: { fr: 'Licence 2', ar: 'ليسانس 2' },
   offer: { id: null, levelId: null },
@@ -56,7 +56,7 @@ const group = (id: number, name: string, section: string): Group => ({
   period: null,
 })
 
-const groupsByEnrolment: Record<number, Group[]> = {
+const groupsByEnrollment: Record<number, Group[]> = {
   12: [group(1, 'Groupe A', 'Section 1')],
   11: [group(2, 'Groupe B', 'Section 3')],
 }
@@ -64,7 +64,7 @@ const groupsByEnrolment: Record<number, Group[]> = {
 const fakeClient = (overrides: Partial<EnrollmentsClient> = {}): EnrollmentsClient => ({
   restore: vi.fn(async () => identity),
   getEnrollments: vi.fn(async () => [current, previous]),
-  getGroups: vi.fn(async (diaId: number) => groupsByEnrolment[diaId] ?? []),
+  getGroups: vi.fn(async (diaId: number) => groupsByEnrollment[diaId] ?? []),
   getCurrentYear: vi.fn(
     async (): Promise<AcademicYear | null> => ({ id: asAcademicYearId(4), code: CURRENT }),
   ),
@@ -148,7 +148,7 @@ describe('Mes inscriptions', () => {
     expect(screen.queryByText('Section')).toBeNull()
   })
 
-  it('shows a skeleton while the enrolments are in flight, and no spinner text', async () => {
+  it('shows a skeleton while the enrollments are in flight, and no spinner text', async () => {
     const pending = vi.fn<EnrollmentsClient['getEnrollments']>(
       () => new Promise<Enrollment[]>(() => undefined),
     )
@@ -161,7 +161,7 @@ describe('Mes inscriptions', () => {
     expect(screen.queryByText(copy.state.loading)).toBeNull()
   })
 
-  it('says there is no enrolment at all, and offers no retry', async () => {
+  it('says there is no enrollment at all, and offers no retry', async () => {
     renderScreen({ client: fakeClient({ getEnrollments: vi.fn(async () => []) }) })
 
     await waitFor(() => expect(state()).toBe('empty'))
@@ -186,7 +186,7 @@ describe('Mes inscriptions', () => {
     expect(getEnrollments).toHaveBeenCalledTimes(2)
   })
 
-  it('switches the year to the enrolment the student picks', async () => {
+  it('switches the year to the enrollment the student picks', async () => {
     const storage = memoryStorage()
     const { container } = renderScreen({}, storage)
     await waitFor(() => expect(state()).toBe('ready'))
@@ -236,10 +236,10 @@ describe('Mes inscriptions', () => {
     expect(rows().map(rowYear)).toEqual([CURRENT, '2025-2026'])
   })
 
-  it('keeps the screen when one enrolment’s group cannot be read', async () => {
+  it('keeps the screen when one enrollment’s group cannot be read', async () => {
     const getGroups = vi.fn(async (diaId: number) => {
       if (diaId === 11) throw new Error('upstream')
-      return groupsByEnrolment[diaId] ?? []
+      return groupsByEnrollment[diaId] ?? []
     })
     renderScreen({ client: fakeClient({ getGroups }) })
 
@@ -248,18 +248,18 @@ describe('Mes inscriptions', () => {
     expect(screen.getByText(copy.enrollments.groupMissing)).toBeTruthy()
   })
 
-  it('sends a student with no session to sign in rather than showing enrolments', async () => {
+  it('sends a student with no session to sign in rather than showing enrollments', async () => {
     const { onLeave, container } = renderScreen({
       client: fakeClient({ restore: vi.fn(async () => null) }),
     })
 
     await waitFor(() => expect(onLeave).toHaveBeenCalledWith('/fr/connexion'))
-    // The Loading heading is the page title; no enrolment row ever renders.
+    // The Loading heading is the page title; no enrollment row ever renders.
     expect(container.querySelector('ol')).toBeNull()
     expect(container.querySelector('[data-year-bar]')).toBeNull()
   })
 
-  it('shows a fixed label instead of a picker for a student with one enrolment', async () => {
+  it('shows a fixed label instead of a picker for a student with one enrollment', async () => {
     const { container } = renderScreen({
       client: fakeClient({ getEnrollments: vi.fn(async () => [current]) }),
     })
@@ -279,5 +279,53 @@ describe('Mes inscriptions', () => {
       )
       cleanup()
     }
+  })
+})
+
+describe('Mes inscriptions in the Guide Map', () => {
+  const main = () => screen.getByRole('main')
+  const field = () => main().querySelector('.enrollments-current.guide-field-content')
+  const display = () => field()?.querySelector('p.guide-display')?.textContent
+  const ready = () => waitFor(() => expect(state()).toBe('ready'))
+  const yearResult = (code: string) => async (): Promise<AcademicYear> => ({
+    id: asAcademicYearId(5),
+    code,
+  })
+
+  it('sets the current enrollment on the field, whichever year is being read', async () => {
+    renderScreen()
+    await ready()
+
+    expect(display()).toBe('Informatique')
+    expect(field()?.textContent).toContain(`${CURRENT} · Licence 2`)
+
+    fireEvent.click(within(rows()[1] as HTMLElement).getByRole('button'))
+    await waitFor(() => expect(rows()[1]?.getAttribute('aria-current')).toBe('true'))
+    expect(display()).toBe('Informatique')
+  })
+
+  it('says so when no enrollment belongs to the current year', async () => {
+    renderScreen({ client: fakeClient({ getCurrentYear: vi.fn(yearResult('2027-2028')) }) })
+    await ready()
+
+    expect(display()).toBe(interpolate(copy.gates.noEnrollment, { year: '2027-2028' }))
+  })
+
+  it('shows the latest enrollment when the current year is not published', async () => {
+    renderScreen({ client: fakeClient({ getCurrentYear: vi.fn(async () => null) }) })
+    await ready()
+
+    expect(display()).toBe('Informatique')
+    expect(field()?.textContent).toContain(CURRENT)
+  })
+
+  it('lays the enrollments on a sheet of ruled rows, the cached banner above', async () => {
+    renderScreen()
+    await ready()
+    expect(main().querySelectorAll('ol.guide-sheet.guide-ruled > li')).toHaveLength(2)
+
+    fireEvent(window, new Event('offline'))
+    await waitFor(() => expect(state()).toBe('cached'))
+    expect(screen.getByRole('status').classList.contains('guide-cached')).toBe(true)
   })
 })

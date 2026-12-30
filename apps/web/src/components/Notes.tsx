@@ -36,10 +36,10 @@ import { bootScreen, type Boot } from '../session/boot'
 import { useRefetchPolicy } from '../session/useRefetchPolicy'
 import type { CguClient } from './CguGate'
 import { frameFor, SCREEN_CLASS } from './ScreenFrame'
-import { Grade, Mark } from './Grade'
+import { AverageBlock, Grade, Mark } from './Grade'
 import { ModuleDot } from './ModuleDot'
 import { moduleSubject } from './moduleColour'
-import { joinModuleGrades } from './moduleGrades'
+import { joinModuleGrades } from '@progres/hooks/moduleGrades'
 import { PickerFrame } from './PickerFrame'
 import { DataRegion } from './DataRegion'
 import { StateView } from './ScreenStates'
@@ -47,7 +47,7 @@ import { YearBar, type YearBarEnrollment } from './YearBar'
 
 /**
  * The state contract's set for Notes (ADR 0006, inventory): the two gates are the year bar's
- * no-enrolment and historical-year gates. Saved copy exists on mobile only.
+ * no-enrollment and historical-year gates. Saved copy exists on mobile only.
  */
 export const NOTES_STATES = ['loading', 'empty', 'error', 'cached', 'ready', 'gated'] as const
 
@@ -61,7 +61,7 @@ export interface NotesClient {
   getExamGrades(diaId: number, periods: readonly Period[]): Promise<ExamGrade[]>
   getCcGrades(diaId: number): Promise<CcGrade[]>
   /** The transcript's period bilans, read only for the semester average on top. */
-  listPeriodReports?(uuid: StudentUuid, diaId: number): Promise<PeriodReport[]>
+  listPeriodReports(uuid: StudentUuid, diaId: number): Promise<PeriodReport[]>
 }
 
 export interface NotesProps {
@@ -82,7 +82,7 @@ export interface NotesProps {
   signIn?: string
 }
 
-/** One enrolment's year, and the grades of the enrolment the student is reading. */
+/** One enrollment's year, and the grades of the enrollment the student is reading. */
 interface NotesData {
   readonly enrollments: readonly Enrollment[]
   readonly currentYearCode: string | null
@@ -169,12 +169,27 @@ function NotesBody(props: NotesProps & { readonly boot: Boot<NotesClient> }) {
   const [periodKey, setPeriodKey] = useState<string | null>(null)
   /** The year list outlives a year switch, so the picker never disappears while a read runs. */
   const context = useRef<Pick<NotesData, 'enrollments' | 'currentYearCode'> | null>(null)
+  /** The last period reports read, by enrollment, so a failed refetch keeps the average. */
+  const heldReports = useRef<{
+    readonly diaId: number
+    readonly reports: readonly PeriodReport[]
+  } | null>(null)
+  /**
+   * Reads are never cancelled, so each one takes a number and only the latest may write: an older
+   * read that answers last must not put its year, or its average, back on screen.
+   */
+  const lastRead = useRef(0)
+  const startRead = (): (() => boolean) => {
+    const read = ++lastRead.current
+    return () => read === lastRead.current
+  }
 
-  /** One enrolment's whole read: its level's periods, then both grade segments. */
+  /** One enrollment's whole read: its level's periods, then both grade segments. */
   const readNotes = async (
     enrollments: readonly Enrollment[],
     currentYearCode: string | null,
     selection: YearSelection,
+    isLatest: () => boolean,
   ): Promise<NotesData> => {
     const entry = enrollments.find((candidate) => candidate.id === selection.diaId)
     const levelId = entry?.offer.levelId ?? null
@@ -182,11 +197,13 @@ function NotesBody(props: NotesProps & { readonly boot: Boot<NotesClient> }) {
     const [exam, cc, reports] = await Promise.all([
       props.boot.client.getExamGrades(selection.diaId, periods),
       props.boot.client.getCcGrades(selection.diaId),
-      // The average is a nicety: a failed or missing read leaves the grades on their own.
-      (props.boot.client.listPeriodReports?.(selection.uuid, selection.diaId) ?? Promise.resolve([])).catch(
-        () => [] as PeriodReport[],
+      // The average is a nicety: a failed first read leaves the grades on their own, and a failed
+      // refetch keeps the average this year already showed.
+      props.boot.client.listPeriodReports(selection.uuid, selection.diaId).catch(() =>
+        heldReports.current?.diaId === selection.diaId ? heldReports.current.reports : [],
       ),
     ])
+    if (isLatest()) heldReports.current = { diaId: selection.diaId, reports }
     return { enrollments, currentYearCode, periods, exam, cc, reports }
   }
 
@@ -198,6 +215,7 @@ function NotesBody(props: NotesProps & { readonly boot: Boot<NotesClient> }) {
   })
 
   const load = async (): Promise<void> => {
+    const isLatest = startRead()
     // A retry or a refocus keeps the grades already on screen; only a first read is Loading.
     setQuery((previous) => ({ status: 'pending', ...keep(previous) }))
     try {
@@ -209,6 +227,7 @@ function NotesBody(props: NotesProps & { readonly boot: Boot<NotesClient> }) {
       const currentYearCode = year?.code ?? null
       const ordered = orderEnrollments(enrollments, currentYearCode)
       const stored = await store().read(identity.uuid)
+      if (!isLatest()) return
       const selection = resolveYearSelection({
         uuid: identity.uuid,
         enrollments: ordered,
@@ -218,7 +237,7 @@ function NotesBody(props: NotesProps & { readonly boot: Boot<NotesClient> }) {
       setUuid(identity.uuid)
       setSelected(selection)
       if (selection === null) {
-        // The year bar answers with its no-enrolment gate; there is nothing else to read.
+        // The year bar answers with its no-enrollment gate; there is nothing else to read.
         setQuery({
           status: 'success',
           data: { enrollments: [], currentYearCode, periods: [], exam: [], cc: [], reports: [] },
@@ -226,10 +245,10 @@ function NotesBody(props: NotesProps & { readonly boot: Boot<NotesClient> }) {
         })
         return
       }
-      const data = await readNotes(ordered, currentYearCode, selection)
-      setQuery({ status: 'success', data, dataUpdatedAt: clock() })
+      const data = await readNotes(ordered, currentYearCode, selection, isLatest)
+      if (isLatest()) setQuery({ status: 'success', data, dataUpdatedAt: clock() })
     } catch (error) {
-      setQuery((previous) => ({ status: 'error', error, ...keep(previous) }))
+      if (isLatest()) setQuery((previous) => ({ status: 'error', error, ...keep(previous) }))
     }
   }
 
@@ -249,10 +268,15 @@ function NotesBody(props: NotesProps & { readonly boot: Boot<NotesClient> }) {
     setPeriodKey(null)
     void store().write(selection)
     if (current === undefined || current === null) return
+    const isLatest = startRead()
     setQuery({ status: 'pending' })
-    void readNotes(current.enrollments, current.currentYearCode, selection)
-      .then((data) => setQuery({ status: 'success', data, dataUpdatedAt: clock() }))
-      .catch((error) => setQuery({ status: 'error', error }))
+    void readNotes(current.enrollments, current.currentYearCode, selection, isLatest)
+      .then((data) => {
+        if (isLatest()) setQuery({ status: 'success', data, dataUpdatedAt: clock() })
+      })
+      .catch((error: unknown) => {
+        if (isLatest()) setQuery({ status: 'error', error })
+      })
   }
 
   const raw = query.data ?? null
@@ -263,7 +287,7 @@ function NotesBody(props: NotesProps & { readonly boot: Boot<NotesClient> }) {
     raw === null
       ? null
       : raw.enrollments.length === 0
-        ? { reason: 'no-enrolment' }
+        ? { reason: 'no-enrollment' }
         : selected !== null && isHistoricalYear(selected.yearCode, raw.currentYearCode)
           ? { reason: 'historical-year' }
           : null
@@ -371,7 +395,7 @@ function NotesBody(props: NotesProps & { readonly boot: Boot<NotesClient> }) {
         grades.map((grade, position) => (
           <Fragment key={position}>
             {position > 0 && ' '}
-            <Mark locale={props.locale} grade={grade} template={self.score} />
+            <Mark locale={props.locale} grade={grade} template={self.score} worded />
           </Fragment>
         ))
       )}
@@ -387,7 +411,7 @@ function NotesBody(props: NotesProps & { readonly boot: Boot<NotesClient> }) {
     >
       <h1>{self.title}</h1>
 
-      {context.current !== null && uuid !== null && state !== 'error' && (
+      {context.current !== null && uuid !== null && state !== 'error' ? (
         <YearBar
           locale={props.locale}
           uuid={uuid}
@@ -397,14 +421,26 @@ function NotesBody(props: NotesProps & { readonly boot: Boot<NotesClient> }) {
           onSelect={choose}
           enrollmentsHref={href(props.locale, 'enrollments')}
         />
-      )}
+      ) : resolved.kind === 'loading' ? (
+        <span class="screen-skeleton-bar" aria-hidden="true" />
+      ) : null}
 
-      {banner !== null && <p role="status">{banner}</p>}
+      {banner !== null && (
+        <p class="guide-cached" role="status">
+          {banner}
+        </p>
+      )}
 
       <DataRegion
         locale={props.locale}
         busy={resolved.kind === 'loading'}
-        placeholder={<StateView kind="loading" rows={4} />}
+        placeholder={
+          <>
+            <span class="screen-skeleton-bar" aria-hidden="true" />
+            <div class="guide-skeleton-field" aria-hidden="true" />
+            <StateView kind="loading" rows={4} />
+          </>
+        }
       >
         {cause !== null && (
           <StateView
@@ -446,15 +482,18 @@ function NotesBody(props: NotesProps & { readonly boot: Boot<NotesClient> }) {
             )}
 
             {periodAverage === null || shown.length === 0 ? null : (
-              <p class="notes-average">
-                <span>{self.average}</span> <Grade locale={props.locale} score={periodAverage} />
-              </p>
+              <AverageBlock
+                locale={props.locale}
+                average={periodAverage}
+                class="notes-average guide-field-content"
+                title={<p class="average-title">{self.average}</p>}
+              />
             )}
 
             {shown.length === 0 ? (
               <StateView kind="empty" message={self.emptySegment} />
             ) : (
-              <ul>
+              <ul class="guide-sheet guide-ruled">
                 {/* The two columns are named once, here, for the sighted; each mark still names itself. */}
                 <li class="notes-columns" aria-hidden="true">
                   <span data-marks>
@@ -474,7 +513,7 @@ function NotesBody(props: NotesProps & { readonly boot: Boot<NotesClient> }) {
                         </span>{' '}
                         {average === null ? null : (
                           <span data-average>
-                            <Grade locale={props.locale} score={average} />
+                            <Grade locale={props.locale} score={average} worded />
                           </span>
                         )}
                         <span data-marks>

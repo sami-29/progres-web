@@ -1,8 +1,7 @@
 import type { TimetableSession } from '@progres/client'
+import { ALGIERS_OFFSET_MS } from '@progres/hooks/schedule'
 import { pickLocalized, type Locale } from '@progres/i18n'
 
-/** Algeria is UTC+01:00 year-round (no DST). */
-const ALGIERS_OFFSET_MS = 60 * 60 * 1000
 const CLOCK = /^(\d{2}):(\d{2})$/
 const ICS_DAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'] as const
 

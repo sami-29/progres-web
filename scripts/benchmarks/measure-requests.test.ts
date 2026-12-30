@@ -1,6 +1,6 @@
 /**
  * Measures the upstream requests one refresh of each mobile screen makes, for a student with one
- * enrolment and with three, against a counting fake fetch.
+ * enrollment and with three, against a counting fake fetch.
  *
  * Driven through the real `createProgresClient` (the FetchLike seam the client tests already use)
  * and the real `@progres/hooks` query layer: `createQueryClient`, `createProgresQueryOptions`,
@@ -56,7 +56,7 @@ const json = (body: unknown, status = 200): Response =>
     headers: { 'content-type': 'application/json' },
   })
 
-const enrolmentWire = (id: number, year: string) => ({
+const enrollmentWire = (id: number, year: string) => ({
   id,
   uuid: `11111111-2222-4333-8444-${String(id).padStart(12, '0')}`,
   anneeAcademiqueCode: year,
@@ -78,7 +78,7 @@ const route = (url: string): Response => {
       headers: { 'content-type': 'image/jpeg' },
     })
   }
-  if (/\/dias$/.test(url)) return json((globalThis as { __enrolments?: unknown }).__enrolments)
+  if (/\/dias$/.test(url)) return json((globalThis as { __enrollments?: unknown }).__enrollments)
   if (/\/periode\/bilans$/.test(url)) return json([])
   if (/\/annuel\/bilan$/.test(url)) return json([])
   if (/\/dia\/\d+\/groups$/.test(url)) {
@@ -155,11 +155,11 @@ interface Harness {
   resetCalls(): void
 }
 
-const makeHarness = async (enrolmentCount: 1 | 3): Promise<Harness> => {
+const makeHarness = async (enrollmentCount: 1 | 3): Promise<Harness> => {
   const years = ['2024/2025', '2025/2026', CURRENT_YEAR]
-  ;(globalThis as { __enrolments?: unknown }).__enrolments = years
-    .slice(3 - enrolmentCount)
-    .map((year, index) => enrolmentWire(index + 1, year))
+  ;(globalThis as { __enrollments?: unknown }).__enrollments = years
+    .slice(3 - enrollmentCount)
+    .map((year, index) => enrollmentWire(index + 1, year))
 
   const calls: Call[] = []
   const client = createProgresClient({
@@ -206,15 +206,15 @@ const yearSelectionStore = {
   clear: async () => undefined,
 }
 
-/** One enrolment's periods, then both grade segments, exactly as useGrades orders them. */
+/** One enrollment's periods, then both grade segments, exactly as useGrades orders them. */
 const grades = async (h: Harness) => {
   const { selection } = await h.scope()
   if (selection === null) return
   const { client, keys, queryClient } = h
-  const enrolment = (queryClient.getQueryData<Enrollment[]>(keys.enrollments()) ?? []).find(
+  const enrollment = (queryClient.getQueryData<Enrollment[]>(keys.enrollments()) ?? []).find(
     (entry) => entry.id === selection.diaId,
   )
-  const levelId = enrolment?.offer.levelId ?? null
+  const levelId = enrollment?.offer.levelId ?? null
   const diaId = selection.diaId
   const scope = { yearCode: selection.yearCode, diaId }
   // useGrades' `loadPeriods` reads the periods query through the cache, so a cold start
@@ -260,11 +260,11 @@ const timetable = async (h: Harness) => {
 const examSchedule = async (h: Harness) => {
   const { selection } = await h.scope()
   if (selection === null) return
-  const enrolment = (h.queryClient.getQueryData<Enrollment[]>(h.keys.enrollments()) ?? []).find(
+  const enrollment = (h.queryClient.getQueryData<Enrollment[]>(h.keys.enrollments()) ?? []).find(
     (entry) => entry.id === selection.diaId,
   )
-  const offerId = enrolment?.offer.id ?? null
-  const levelId = enrolment?.offer.levelId ?? null
+  const offerId = enrollment?.offer.id ?? null
+  const levelId = enrollment?.offer.levelId ?? null
   await h.queryClient.fetchQuery(
     createProgresQueryOptions(h.client, {
       key: h.keys.examSchedule({ yearCode: selection.yearCode, diaId: selection.diaId }),

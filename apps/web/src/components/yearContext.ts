@@ -26,11 +26,11 @@ export interface YearContext {
 }
 
 /**
- * The whole-screen selection, not the bar's: a student with no enrolment has no year to read, so
- * `selected` is `null` and the screen renders the no-enrolment gate instead of a query.
+ * The whole-screen selection, not the bar's: a student with no enrollment has no year to read, so
+ * `selected` is `null` and the screen renders the no-enrollment gate instead of a query.
  *
  * Both reads go through the query cache under the keys Accueil uses, so a reopen with no
- * connection still finds the enrolments and the year the last live session persisted (ADR 0004).
+ * connection still finds the enrollments and the year the last live session persisted (ADR 0004).
  * A failed read over cached data resolves from that data; with nothing cached, it is the error.
  */
 export async function loadYearContext(input: {
@@ -71,7 +71,7 @@ export async function loadYearContext(input: {
   }
 }
 
-/** The student's own label for the enrolment; MESRS ships French and Arabic, never English. */
+/** The student's own label for the enrollment; MESRS ships French and Arabic, never English. */
 export const fieldLabel = (entry: Enrollment, locale: Locale): string => {
   return pickLocalized(entry.program.field, locale) ?? ''
 }

@@ -1,24 +1,25 @@
-import type { AcademicYear, Enrollment, CcGrade, ExamGrade, LocalizedText, Period } from '@progres/client'
+import type {
+  AcademicYear,
+  Enrollment,
+  CcGrade,
+  ExamGrade,
+  LocalizedText,
+  Period,
+  PeriodReport,
+} from '@progres/client'
 import { interpolate, messages, pickLocalized, type Locale } from '@progres/i18n'
 import { screenChrome, type ScreenChrome } from './chrome'
-import { ccModuleKeys, withCcPeriod } from '@progres/hooks'
+import { joinModuleGrades, moduleHue, sameModule } from '@progres/hooks'
+import { knownMark, type Mark } from './mark'
 import { resolveState, stateData, type QueryInput } from './model'
 
-/** The two segments the Notes screen reads one module's results under. */
-export type NotesSegment = 'exam' | 'cc'
-
-/** One enrolment's year, and the grades of the enrolment the student is reading. */
+/** One enrollment's year, and the grades of the enrollment the student is reading. */
 export interface NotesData {
   readonly enrollments: readonly Enrollment[]
   readonly currentYearCode: string | null
   readonly periods: readonly Period[]
   readonly exam: readonly ExamGrade[]
   readonly cc: readonly CcGrade[]
-}
-
-export interface NotesSegmentView {
-  readonly id: NotesSegment
-  readonly label: string
 }
 
 export interface PeriodOption {
@@ -31,32 +32,54 @@ export interface PeriodOptionView {
   readonly label: string
 }
 
-/** One module's row: its name, its score and the visible way into its grade detail. */
+/** One mark in a row's column, worded; `mark` is its verdict, `null` for an absent or ungraded one. */
+export interface NotesScore {
+  readonly score: string
+  readonly mark: Mark | null
+}
+
+/**
+ * One module's row, as the web draws it: its name, its exam marks and its continuous-assessment
+ * marks side by side, and the visible way into its grade detail.
+ */
 export interface NotesRow {
+  /** The grade-detail key, `joinModuleGrades`'s, so the row opens exactly the marks it shows. */
   readonly key: string
   readonly module: string
-  readonly score: string
+  /** The module's hue in the colour key; `null` for a module with no name. */
+  readonly hue: number | null
+  /** Empty when MESRS published no mark of that kind; the screen says `notGraded`. */
+  readonly exam: readonly NotesScore[]
+  readonly cc: readonly NotesScore[]
+  /** The module's own average, out of the period's bilan; `null` when MESRS gave none. */
+  readonly average: Mark | null
   readonly period: string | null
   readonly open: string
 }
 
 export interface NotesModel extends ScreenChrome {
-  readonly segments: readonly NotesSegmentView[]
-  readonly segment: NotesSegment
+  /** The two columns, named once for the sighted; each mark still names itself to a reader. */
+  readonly columns: { readonly exam: string; readonly cc: string }
+  /** What an empty column says. */
+  readonly notGraded: string
   readonly periodOptions: readonly PeriodOptionView[]
   readonly showsPeriodSelector: boolean
   readonly activePeriodKey: string | null
   readonly rows: readonly NotesRow[]
-  readonly segmentEmpty: string | null
+  /** The period on screen has no mark at all. */
+  readonly periodEmpty: string | null
+  /** The official average of the period on screen. */
+  readonly average: Mark | null
 }
 
 export type NotesInput = QueryInput<NotesData> & {
   readonly locale: Locale
-  readonly segment: NotesSegment
   readonly periodKey: string | null
+  /** The period bilans the averages come from; a failed read leaves the grades on their own. */
+  readonly reports?: readonly PeriodReport[]
 }
 
-/** The current-year empty shape: no enrolment selected, so there is nothing to read. */
+/** The current-year empty shape: no enrollment selected, so there is nothing to read. */
 export const emptyNotes = (currentYearCode: string | null): NotesData => ({
   enrollments: [],
   currentYearCode,
@@ -98,24 +121,25 @@ export function periodOptions(
   return derived
 }
 
-const scoreText = (row: ExamGrade | CcGrade, locale: Locale): string => {
+const scoreOf = (row: ExamGrade | CcGrade, locale: Locale): NotesScore => {
   const self = messages[locale].notes
-  if ('absent' in row && row.absent) return self.absent
-  if (row.score === null) return self.notGraded
-  return interpolate(self.score, { score: String(row.score) })
+  if ('absent' in row && row.absent) return { score: self.absent, mark: null }
+  const mark = knownMark(locale, row.score)
+  return mark === null
+    ? { score: self.notGraded, mark }
+    : { score: interpolate(self.score, { score: mark.figure }), mark }
 }
 
 /**
- * Notes: one year's module results in two segments, Examens and Contrôle continu, one row per
- * module. The period selector exists only when the year has more than one period, and every row
- * carries a visible way into its grade detail — no hidden gesture, no double tap.
+ * Notes: one year's module results, one row per module with its exam and continuous-assessment
+ * marks side by side, as the web shows them. The period selector exists only when the year has
+ * more than one period, and every row carries a visible way into its grade detail — no hidden
+ * gesture, no double tap.
  */
 export function notesModel(input: NotesInput): NotesModel {
   const self = messages[input.locale].notes
   const state = resolveState(input)
   const data = stateData(state)
-  const examRows = data === null ? [] : withCcPeriod(data.exam, data.cc)
-  const ccRows = data === null ? [] : data.cc
   const hasGrades = data !== null && (data.exam.length > 0 || data.cc.length > 0)
   const kind =
     (state.kind === 'ready' || state.kind === 'cached') && data !== null && !hasGrades
@@ -136,10 +160,6 @@ export function notesModel(input: NotesInput): NotesModel {
     emptyText: self.empty,
   })
 
-  const segments: NotesSegmentView[] = [
-    { id: 'exam', label: self.examens },
-    { id: 'cc', label: self.controleContinu },
-  ]
   const optionViews: PeriodOptionView[] =
     data === null
       ? []
@@ -165,39 +185,47 @@ export function notesModel(input: NotesInput): NotesModel {
   const moduleName = (module: LocalizedText): string =>
     pickLocalized(module, input.locale) ?? self.unnamedModule
 
-  const keys = ccModuleKeys(examRows, ccRows)
-  const rows: NotesRow[] =
-    input.segment === 'cc'
-      ? visible(ccRows).map((row) => {
-          const index = ccRows.indexOf(row)
-          return {
-            key: keys[index] ?? `cc-${index + 1}`,
-            module: moduleName(row.module),
-            score: scoreText(row, input.locale),
-            period: pickLocalized(row.period, input.locale),
-            open: self.open,
-          }
-        })
-      : visible(examRows).map((row) => ({
-          key: String(row.moduleId),
-          module: moduleName(row.module),
-          score: scoreText(row, input.locale),
-          period: pickLocalized(row.period, input.locale),
-          open: self.open,
-        }))
+  const reports = input.reports ?? []
+  /** The bilan of the period on screen; a lone period needs no match by name. */
+  const report =
+    active === null
+      ? undefined
+      : (reports.find((entry) => pickLocalized(entry.period, input.locale) === active.label) ??
+        (optionViews.length === 1 && reports.length === 1 ? reports[0] : undefined))
+  const reportModules = (report?.units ?? []).flatMap((unit) => unit.modules)
+  // MESRS publishes each module's average, so none is derived from a weighting it never gave.
+  const moduleAverage = (module: LocalizedText): Mark | null =>
+    knownMark(
+      input.locale,
+      reportModules.find((entry) => entry.module !== null && sameModule(entry.module, module))?.average,
+    )
+
+  const rows: NotesRow[] = visible(data === null ? [] : joinModuleGrades(data.exam, data.cc)).map(
+    (row) => ({
+      key: row.key,
+      module: moduleName(row.module),
+      hue: moduleHue(row.module),
+      exam: row.exam.map((grade) => scoreOf(grade, input.locale)),
+      cc: row.cc.map((grade) => scoreOf(grade, input.locale)),
+      average: moduleAverage(row.module),
+      period: pickLocalized(row.period, input.locale),
+      open: self.open,
+    }),
+  )
 
   return {
     ...chrome,
-    segments,
-    segment: input.segment,
+    columns: { exam: messages[input.locale].gradeDetail.exam, cc: self.controleContinu },
+    notGraded: self.notGraded,
     periodOptions: optionViews,
     showsPeriodSelector: optionViews.length > 1,
     activePeriodKey: active?.key ?? null,
     rows,
-    segmentEmpty: hasGrades && rows.length === 0 ? self.emptySegment : null,
+    periodEmpty: hasGrades && rows.length === 0 ? self.emptySegment : null,
+    average: rows.length === 0 ? null : knownMark(input.locale, report?.average),
   }
 }
 
-/** The year bar's own content: the enrolments the cache or MESRS holds, as options. */
+/** The year bar's own content: the enrollments the cache or MESRS holds, as options. */
 export type NotesEnrollments = readonly Enrollment[]
 export type NotesYear = AcademicYear | null

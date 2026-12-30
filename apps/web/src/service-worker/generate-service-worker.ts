@@ -3,7 +3,7 @@
  * `public/`: the precache manifest is the build's own file list, so a hashed asset can never be
  * missing from it. Two invariants matter more than anything else here (spec #25):
  *
- * - only the prerendered locale shells and hashed assets are precached;
+ * - only the prerendered locale shells, hashed assets and the self-hosted fonts are precached;
  * - `/api/*` is never read from a cache, never stored, and never intercepted — no student data
  *   can end up in the service-worker cache.
  *
@@ -27,6 +27,14 @@ export interface PrecacheManifest {
 /** Every asset Vite emits carries a content hash in its name; public files do not live here. */
 const HASHED_ASSET_DIRECTORY = '_astro/'
 
+/**
+ * The self-hosted typefaces (`public/fonts/*.woff2`) keep a plain file name, so the name cannot
+ * tell an updated font from the old one (#141). They are precached anyway, and the cache version
+ * below is a digest of their bytes: a changed font gives a new cache name, the worker waits for
+ * the update prompt like any other change, and `activate` deletes the cache with the old font.
+ */
+const FONT_DIRECTORY = 'fonts/'
+
 const SOURCE_MAP = /\.map$/i
 
 const isShell = (path: string): boolean =>
@@ -34,6 +42,9 @@ const isShell = (path: string): boolean =>
 
 const isHashedAsset = (path: string): boolean =>
   path.startsWith(HASHED_ASSET_DIRECTORY) && !SOURCE_MAP.test(path)
+
+const isFont = (path: string): boolean =>
+  path.startsWith(FONT_DIRECTORY) && path.endsWith('.woff2')
 
 /**
  * Astro derives each island's `uid` from the component's resolved path, which is absolute, so the
@@ -70,12 +81,13 @@ const digest = (entries: readonly BuildEntry[]): string => {
 }
 
 /**
- * Turns the build output into the manifest `/sw.js` is generated from. Public files (the crest,
- * the card background, `print.css`) are deliberately not precached: they carry no content hash.
+ * Turns the build output into the manifest `/sw.js` is generated from. The other public files
+ * (the crest, the card background, `print.css`) are deliberately not precached: they carry no
+ * content hash and the page shows without them. The fonts are the exception, see `FONT_DIRECTORY`.
  */
 export function collectPrecache(entries: readonly BuildEntry[]): PrecacheManifest {
   const selected = entries
-    .filter((entry) => isShell(entry.path) || isHashedAsset(entry.path))
+    .filter((entry) => isShell(entry.path) || isHashedAsset(entry.path) || isFont(entry.path))
     .slice()
     .sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0))
 
@@ -108,12 +120,13 @@ const CACHE_PREFIX = 'progres-shell-'
 const CACHE_NAME = ${JSON.stringify(cacheName)}
 const PRECACHE = ${manifest}
 const SKIP_WAITING = 'SKIP_WAITING'
-const VERSION_REQUEST = 'VERSION'
-const VERSION = ${JSON.stringify(version)}
 
 self.addEventListener('install', (event) => {
-  // No skipWaiting() here: a new version waits until the student accepts the prompt.
-  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE)))
+  // No skipWaiting() here: a new version waits until a page asks for it (UpdatePrompt.tsx).
+  // 'reload' skips the browser HTTP cache: a font keeps its file name across builds, so a stale
+  // HTTP-cached copy must not be stored under the new version.
+  const requests = PRECACHE.map((url) => new Request(url, { cache: 'reload' }))
+  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(requests)))
 })
 
 self.addEventListener('activate', (event) => {
@@ -129,12 +142,8 @@ self.addEventListener('activate', (event) => {
 })
 
 self.addEventListener('message', (event) => {
-  // The only path to skipWaiting: the page's update prompt asks for it.
+  // The only path to skipWaiting: the page asks, on opening or when the student accepts.
   if (event.data && event.data.type === SKIP_WAITING) self.skipWaiting()
-  // The page asks which version is waiting, so it can remember "Plus tard" per version.
-  if (event.data && event.data.type === VERSION_REQUEST && event.ports && event.ports[0]) {
-    event.ports[0].postMessage({ version: VERSION })
-  }
 })
 
 const isApi = (pathname) => pathname === '/api' || pathname.startsWith('/api/')

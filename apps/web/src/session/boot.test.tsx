@@ -587,6 +587,18 @@ describe('the web boot module', () => {
     expect(client.getStudent).not.toHaveBeenCalled()
   })
 
+  it('opens the screen offline when the saved copy shows the terms were accepted', async () => {
+    const client = fakeClient()
+    const cachedStudent = vi.fn(async () => student(true))
+    render(<Probe client={client} isOnline={() => false} cachedStudent={cachedStudent} />)
+
+    await waitFor(() => expect(body()).not.toBeNull())
+    expect(screen.queryByText(messages.fr.cgu.offline)).toBeNull()
+    expect(screen.getByTestId('online').textContent).toBe('offline')
+    expect(screen.getByTestId('student').textContent).toBe('BENTALEB')
+    expect(client.getStudent).not.toHaveBeenCalled()
+  })
+
   it('shows Error with a retry, never a redirect, when blocked storage makes restore throw', async () => {
     const restore = vi
       .fn<() => Promise<SessionIdentity | null>>()

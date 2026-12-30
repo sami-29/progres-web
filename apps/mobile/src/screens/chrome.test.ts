@@ -111,7 +111,7 @@ describe('screen chrome', () => {
   })
 
   it('renders a gate reason, never a bare disabled control', () => {
-    const reason = interpolate(messages.fr.gates.historicalYear, { year: '2025-2026' })
+    const reason = interpolate(messages.fr.gates.noEnrollment, { year: '2025-2026' })
     const model = chrome(
       { kind: 'gated', reason: 'historical-year', data: null, fetchedAt: null },
       { gateText: reason },

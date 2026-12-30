@@ -20,7 +20,7 @@ export class InvalidStudentUuidError extends Error {
 }
 
 /**
- * The uuid slot of a query that cannot run yet: no session, or no enrolment. The sentinel is
+ * The uuid slot of a query that cannot run yet: no session, or no enrollment. The sentinel is
  * deliberately not a uuid, so `createStudentKeys` refuses it and no request can be built under
  * it. The isolation layer knows to ignore it when it decides whose cache this is.
  */
@@ -31,7 +31,7 @@ export const isNoStudentKey = (key: readonly unknown[]): boolean =>
   key[0] === QUERY_KEY_PREFIX && key[1] === NO_STUDENT
 
 /**
- * The key of a query a screen cannot read yet (no session, no enrolment). It never matches a
+ * The key of a query a screen cannot read yet (no session, no enrollment). It never matches a
  * live student's key, so `createProgresQueryOptions` keeps it disabled and nothing is fetched.
  */
 export const noStudentKey = (resource: string): QueryKey => [
@@ -47,7 +47,7 @@ export function normaliseStudentUuid(value: string): StudentUuid {
   return asStudentUuid(normalised)
 }
 
-/** The year and enrolment a screen is reading; both are part of every academic key (ADR 0006). */
+/** The year and enrollment a screen is reading; both are part of every academic key (ADR 0006). */
 export interface AcademicScope {
   readonly yearCode: string | null
   readonly diaId: number
@@ -71,7 +71,11 @@ export interface StudentKeys {
   groups(diaId: number): QueryKey
   timetable(diaId: number): QueryKey
   coefficients(diaId: number, periodId?: number | null): QueryKey
-  transport(diaId: number): QueryKey
+  /**
+   * The Transport screen's three reads for one enrollment, in one entry both apps store and Cartes
+   * reads: the transport request, the SETRAM card and the wilaya of registration (`TransportFacts`).
+   */
+  transportFacts(diaId: number): QueryKey
   accommodation(diaId: number): QueryKey
   discharge(): QueryKey
   situation(scope: AcademicScope): QueryKey
@@ -81,8 +85,6 @@ export interface StudentKeys {
   conges(diaId: number): QueryKey
   debts(diaId: number): QueryKey
   examSchedule(scope: AcademicScope): QueryKey
-  transportRequest(diaId: number): QueryKey
-  transportWilaya(diaId: number): QueryKey
   examGrades(scope: AcademicScope): QueryKey
   ccGrades(scope: AcademicScope): QueryKey
   bilan(scope: AcademicScope): QueryKey
@@ -112,7 +114,7 @@ export function createStudentKeys(uuid: string): StudentKeys {
     groups: (diaId) => key('groups', diaId),
     timetable: (diaId) => key('timetable', diaId),
     coefficients: (diaId, periodId) => key('coefficients', diaId, periodId),
-    transport: (diaId) => key('transport', diaId),
+    transportFacts: (diaId) => key('transport-facts', diaId),
     accommodation: (diaId) => key('accommodation', diaId),
     discharge: () => key('discharge'),
     situation: (scope) => academic('situation', scope),
@@ -122,8 +124,6 @@ export function createStudentKeys(uuid: string): StudentKeys {
     conges: (diaId) => key('conges', diaId),
     debts: (diaId) => key('debts', diaId),
     examSchedule: (scope) => academic('exam-schedule', scope),
-    transportRequest: (diaId) => key('transport-request', diaId),
-    transportWilaya: (diaId) => key('transport-wilaya', diaId),
     examGrades: (scope) => academic('grades-exam', scope),
     ccGrades: (scope) => academic('grades-cc', scope),
     bilan: (scope) => academic('bilan', scope),

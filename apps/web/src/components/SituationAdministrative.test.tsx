@@ -4,7 +4,7 @@ import { LOCALES, interpolate, messages } from '@progres/i18n'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createWebQueryCache } from '../session/queryCache'
-import { academicCss, baseCss, compactCss } from '../styles/theme'
+import { baseCss, compactCss, situationCss } from '../styles/theme'
 import {
   SituationAdministrative,
   SITUATION_STATES,
@@ -65,7 +65,7 @@ describe('Situation administrative', () => {
     for (const method of ['listAbsences', 'listExclusions', 'getAcademicLeave', 'listDebts'] as const) {
       expect(client[method], method).toHaveBeenCalledTimes(1)
     }
-    expect(screen.getByRole('main').textContent).not.toContain(copy.attendanceEmpty)
+    expect(screen.getByRole('main').textContent).not.toContain('Aucune absence enregistrée.')
   })
 
   it('lists only the sections MESRS holds entries for', async () => {
@@ -138,12 +138,12 @@ describe('Situation administrative', () => {
     expect(listAbsences).toHaveBeenCalledTimes(2)
   })
 
-  it('gates a student with no enrolment, and reads nothing', async () => {
+  it('gates a student with no enrollment, and reads nothing', async () => {
     const client = fakeClient({ getEnrollments: vi.fn(async () => []) })
     renderSituation({ client })
 
     await reached('gated')
-    expect(screen.getByText(interpolate(messages.fr.gates.noEnrolment, { year: CURRENT }))).toBeTruthy()
+    expect(screen.getByText(interpolate(messages.fr.gates.noEnrollment, { year: CURRENT }))).toBeTruthy()
     expect(screen.queryByRole('button', { name: copy.attendance })).toBeNull()
     expect(client.listAbsences).not.toHaveBeenCalled()
   })
@@ -210,7 +210,7 @@ describe('Situation administrative sections visibly expand', () => {
   })
 
   it('turns the caret and marks the open row in the stylesheet, still when motion is reduced', () => {
-    const css = compactCss(academicCss)
+    const css = compactCss(situationCss)
     expect(css).toMatch(
       /\.situation-administrative li > button\{[^}]*display:flex[^}]*justify-content:space-between/,
     )
@@ -221,5 +221,29 @@ describe('Situation administrative sections visibly expand', () => {
     )
     // The app-wide reduced-motion rule stills the turn; the caret keeps no transition of its own.
     expect(compactCss(baseCss)).toMatch(/prefers-reduced-motion:reduce\)\{\*,\*::before,\*::after\{[^}]*transition:none !important/)
+  })
+})
+
+describe('Situation administrative in the Guide Map', () => {
+  const main = () => screen.getByRole('main')
+
+  it('says on the field that something is on record, over a sheet of ruled rows', async () => {
+    renderSituation({ client: fakeClient({ listAbsences: vi.fn(async () => ROWS) }) })
+    await reached('ready')
+
+    const standing = main().querySelector('.situation-standing.guide-field-content')
+    expect(standing?.querySelector('p:not(.guide-display)')?.textContent).toBe(copy.title)
+    expect(standing?.querySelector('p.guide-display')?.textContent).toBe(copy.onRecord)
+    expect(main().querySelectorAll('ul.guide-sheet.guide-ruled > li')).toHaveLength(1)
+    // The status is a paragraph: the headings stay as they were.
+    expect(screen.getAllByRole('heading')).toHaveLength(1)
+  })
+
+  it('leaves the nothing-on-record standing to the shared Empty view', async () => {
+    renderSituation()
+    await reached('empty')
+
+    expect(main().querySelector('.situation-standing')).toBeNull()
+    expect(main().querySelector('[data-state-view="empty"]')?.textContent).toBe(copy.empty)
   })
 })

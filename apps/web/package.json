@@ -15,6 +15,7 @@
     "@astrojs/node": "10.1.4",
     "@astrojs/preact": "5.1.5",
     "@progres/client": "workspace:*",
+    "@progres/guide-map": "workspace:*",
     "@progres/hooks": "workspace:*",
     "@progres/i18n": "workspace:*",
     "astro": "6.4.8",

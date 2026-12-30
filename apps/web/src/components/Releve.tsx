@@ -8,6 +8,7 @@ import { formatScore, pickLocalized, type Locale } from '@progres/i18n'
 import { messages } from '../copy'
 import type { YearSelectionStore } from '@progres/hooks/selection'
 import type { ScreenState } from '@progres/hooks/state'
+import { unitNature } from '@progres/hooks/releve'
 import type { ComponentChildren, ComponentType } from 'preact'
 import { useState } from 'preact/hooks'
 import { href } from '../routes'
@@ -19,7 +20,7 @@ import {
   type AcademicClient,
   type AcademicScope,
 } from './AcademicScreen'
-import { Grade } from './Grade'
+import { AverageBlock, Grade } from './Grade'
 import { moduleSubject } from './moduleColour'
 import { SCREEN_CLASS } from './ScreenFrame'
 
@@ -75,20 +76,9 @@ const isEmpty = (data: ReleveData): boolean =>
 
 const known = (value: number | null): value is number => value !== null && Number.isFinite(value)
 
-/** Letters only, lower case and without accents, so "UE fondamentale 1" contains "Fondamentale". */
-const plain = (text: string): string =>
-  text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-
-/**
- * The type of a teaching unit, when its name does not already say it: "UE fondamentale 1" is
- * already fundamental, so the type is dropped there and kept for a unit whose name is silent.
- */
-const natureOf = (unit: ReportUnit, locale: Locale): string | null => {
-  const nature = pickLocalized(unit.nature, locale)
-  if (nature === null || nature === '') return null
-  const name = pickLocalized(unit.unit, locale) ?? ''
-  return plain(name).includes(plain(nature)) ? null : nature
-}
+/** The type of a teaching unit, when its name does not already say it. */
+const natureOf = (unit: ReportUnit, locale: Locale): string | null =>
+  unitNature(pickLocalized(unit.unit, locale), pickLocalized(unit.nature, locale))
 
 /** A credit count or a coefficient, in the locale's number format. */
 const figure = (
@@ -98,13 +88,13 @@ const figure = (
 ): ComponentChildren =>
   known(value) ? formatScore(locale, value) : fallback
 
-/** An average out of 20, tinted and named pass or fail. */
+/** An average out of 20, tinted and saying pass or fail beside the figure. */
 const average = (
   locale: Locale,
   value: number | null,
   fallback: ComponentChildren,
 ): ComponentChildren =>
-  known(value) ? <Grade locale={locale} score={value} /> : fallback
+  known(value) ? <Grade locale={locale} score={value} worded /> : fallback
 
 /**
  * Relevé: the averages and the decision first, then one table per period bilan, and nothing to
@@ -161,33 +151,52 @@ export function Releve(props: ReleveProps) {
     </dd>
   )
 
+  /** The year on the field: its average in the ink block, then what MESRS decided. */
+  const year = (annual: AnnualReport): ComponentChildren => {
+    const facts = (
+      <>
+        {earned(annual.creditsEarned)}
+        <dt class="releve-decision">{copy.decision}</dt>
+        <dd>{pickLocalized(annual.decision, locale) ?? copy.notProvided}</dd>
+      </>
+    )
+    return known(annual.average) ? (
+      <AverageBlock
+        list
+        locale={locale}
+        average={annual.average}
+        class="releve-year"
+        title={<dt class="average-title">{copy.annual}</dt>}
+      >
+        {facts}
+      </AverageBlock>
+    ) : (
+      <dl class="releve-year releve-plain guide-sheet">
+        <dt>{copy.annual}</dt>
+        <dd>{copy.notProvided}</dd>
+        {facts}
+      </dl>
+    )
+  }
+
   /** The answer first: the year and its decision, then each period's average. */
   const summary = (data: ReleveData): ComponentChildren => (
     <section data-summary aria-labelledby="releve-summary">
-      <h2 id="releve-summary">{copy.summary}</h2>
-      <dl>
-        {data.annual === null ? null : (
-          <>
-            <div data-annual>
-              <dt>{copy.annual}</dt>
-              <dd data-figure>{average(locale, data.annual.average, copy.notProvided)}</dd>
-              {earned(data.annual.creditsEarned)}
+      <h2 id="releve-summary" class="sr-only">
+        {copy.summary}
+      </h2>
+      {data.annual === null ? <p class="releve-note guide-sheet">{copy.noAnnual}</p> : year(data.annual)}
+      {data.periods.length > 0 && (
+        <dl class="releve-terms guide-sheet guide-ruled">
+          {data.periods.map((period, index) => (
+            <div key={index}>
+              <dt>{periodName(period)}</dt>
+              <dd data-figure>{average(locale, period.average, copy.notProvided)}</dd>
+              {earned(period.creditsEarned)}
             </div>
-            <div data-decision>
-              <dt>{copy.decision}</dt>
-              <dd>{pickLocalized(data.annual.decision, locale) ?? copy.notProvided}</dd>
-            </div>
-          </>
-        )}
-        {data.periods.map((period, index) => (
-          <div key={index}>
-            <dt>{periodName(period)}</dt>
-            <dd data-figure>{average(locale, period.average, copy.notProvided)}</dd>
-            {earned(period.creditsEarned)}
-          </div>
-        ))}
-      </dl>
-      {data.annual === null ? <p>{copy.noAnnual}</p> : null}
+          ))}
+        </dl>
+      )}
     </section>
   )
 
@@ -219,7 +228,7 @@ export function Releve(props: ReleveProps) {
     const heading = `releve-period-${index}`
     const level = pickLocalized(period.level, locale)
     return (
-      <div key={index} data-period={index}>
+      <div key={index} class="guide-sheet" data-period={index}>
         <h3 id={heading}>
           {periodName(period)}
           {level === null ? null : <span> — {level}</span>}
@@ -255,18 +264,23 @@ export function Releve(props: ReleveProps) {
 
       <section data-periods aria-labelledby="releve-periods">
         <h2 id="releve-periods">{copy.periods}</h2>
-        {data.periods.length === 0 ? <p>{copy.noPeriods}</p> : data.periods.map(periodTable)}
+        {data.periods.length === 0 ? (
+          <p class="releve-note guide-sheet">{copy.noPeriods}</p>
+        ) : (
+          data.periods.map(periodTable)
+        )}
       </section>
 
       {(state.kind === 'ready' || state.kind === 'cached') && (
         <div class="releve-actions" data-print-hide="true">
           {/* The document is the primary action here; the what-if tool is the secondary one. */}
-          <button type="button" onClick={print}>
+          <button type="button" class="guide-capsule" onClick={print}>
             {copy.print}
           </button>
           {data.periods.length > 0 && (
             <button
               type="button"
+              class="guide-capsule"
               data-secondary=""
               data-action="simulate"
               aria-expanded={simOpen}

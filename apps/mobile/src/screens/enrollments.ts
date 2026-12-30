@@ -11,7 +11,7 @@ import {
   type YearSelection,
   type YearSelectionStore,
 } from '@progres/hooks'
-import { direction, formatDate, interpolate, messages, pickLocalized, type Direction, type Locale } from '@progres/i18n'
+import { direction, formatDate, groupLine, interpolate, messages, pickLocalized, type Direction, type Locale } from '@progres/i18n'
 import { cachedStudentKeys } from '../cache/savedCopy'
 
 import { readThroughCache, type MobileQueryClient } from './read'
@@ -29,7 +29,8 @@ export interface EnrollmentRow {
   readonly field: string
   readonly current: boolean
   readonly selected: boolean
-  readonly groups: readonly { readonly name: string | null; readonly section: string | null }[]
+  /** Each group as one line, "Groupe 1 Section A", its words said once. */
+  readonly groups: readonly string[]
   /** The one selection value this row writes when chosen. */
   readonly selection: YearSelection
 }
@@ -40,16 +41,22 @@ export interface EnrollmentsYearOption {
   readonly label: string
 }
 
+/** The current year's enrollment as the field states it. */
+export interface EnrollmentStanding {
+  readonly headline: string
+  /** The year and level; `null` when the headline is already the whole sentence. */
+  readonly detail: string | null
+}
+
 export type EnrollmentsModel = {
   readonly state: 'loading' | 'empty' | 'error' | 'cached' | 'saved-copy' | 'ready'
   readonly locale: Locale
   readonly dir: Direction
   readonly title: string
-  readonly groupLabel: string
-  readonly sectionLabel: string
   readonly groupMissing: string
   readonly selectLabel: string
   readonly rows: readonly EnrollmentRow[]
+  readonly standing: EnrollmentStanding | null
   readonly yearOptions: readonly EnrollmentsYearOption[]
   readonly currentYearCode: string | null
   readonly selected: YearSelection | null
@@ -80,11 +87,10 @@ const emptyModel = (locale: Locale): EnrollmentsModel => {
     locale,
     dir: direction(locale),
     title: copy.enrollments.title,
-    groupLabel: copy.enrollments.group,
-    sectionLabel: copy.enrollments.section,
     groupMissing: copy.enrollments.groupMissing,
     selectLabel: copy.enrollments.select,
     rows: [],
+    standing: null,
     yearOptions: [],
     currentYearCode: null,
     selected: null,
@@ -96,13 +102,37 @@ const emptyModel = (locale: Locale): EnrollmentsModel => {
   }
 }
 
+/**
+ * The current year's enrollment, whichever year is being read. With no current year published it
+ * is the latest one, and the year beside it says which.
+ */
+const standingOf = (
+  ordered: readonly Enrollment[],
+  currentYearCode: string | null,
+  locale: Locale,
+): EnrollmentStanding | null => {
+  if (ordered.length === 0) return null
+  const current =
+    currentYearCode === null ? ordered[0] : ordered.find((entry) => entry.yearCode === currentYearCode)
+  if (current === undefined) {
+    return {
+      headline: interpolate(messages[locale].gates.noEnrollment, { year: currentYearCode ?? '' }),
+      detail: null,
+    }
+  }
+  const detail = [current.yearCode, pickLocalized(current.level, locale)]
+    .filter((part): part is string => part !== null && part !== '')
+    .join(' · ')
+  return { headline: pickLocalized(current.program.field, locale) ?? current.yearCode ?? '', detail }
+}
+
 /** The skeleton: the title and two placeholder rows, so the layout does not jump. */
 export function initialEnrollments(locale: Locale): EnrollmentsModel {
   return emptyModel(locale)
 }
 
 /**
- * Mes inscriptions: the current and previous enrolments with the group and section each one
+ * Mes inscriptions: the current and previous enrollments with the group and section each one
  * carries, and the one place where the year selection is written. The selection is the same
  * persisted value every academic screen reads, so a switch here is a cache miss there.
  */
@@ -138,7 +168,7 @@ export async function loadEnrollments(deps: EnrollmentsDeps): Promise<Enrollment
     stored,
   })
 
-  // One request per enrolment — and one that fails leaves only that row without its group.
+  // One request per enrollment — and one that fails leaves only that row on what is already held.
   const groups = await Promise.all(
     ordered.map(async (entry) => {
       const queryKey = keys.groups(entry.id)
@@ -153,7 +183,7 @@ export async function loadEnrollments(deps: EnrollmentsDeps): Promise<Enrollment
           retry: shouldRetryQuery,
         })
       } catch {
-        return []
+        return queryClient.getQueryData<readonly Group[]>(queryKey) ?? []
       }
     }),
   )
@@ -164,7 +194,10 @@ export async function loadEnrollments(deps: EnrollmentsDeps): Promise<Enrollment
     field: pickLocalized(entry.program.field, locale) ?? '',
     current: currentYearCode !== null && entry.yearCode === currentYearCode,
     selected: selection?.diaId === entry.id,
-    groups: (groups[index] ?? []).map((group) => ({ name: group.name, section: group.section })),
+    groups: (groups[index] ?? []).flatMap((group) => {
+      const line = groupLine(group, copy.enrollments)
+      return line === null ? [] : [line]
+    }),
     selection: { uuid: keys.uuid, diaId: entry.id, yearCode: entry.yearCode },
   }))
 
@@ -183,13 +216,12 @@ export async function loadEnrollments(deps: EnrollmentsDeps): Promise<Enrollment
       : null
 
   return {
+    standing: standingOf(ordered, currentYearCode, locale),
     // Mes inscriptions has no gate; a gated answer can only be a mis-wired session.
     state: resolved.kind === 'gated' ? 'error' : resolved.kind,
     locale,
     dir: direction(locale),
     title: copy.enrollments.title,
-    groupLabel: copy.enrollments.group,
-    sectionLabel: copy.enrollments.section,
     groupMissing: copy.enrollments.groupMissing,
     selectLabel: copy.enrollments.select,
     rows,

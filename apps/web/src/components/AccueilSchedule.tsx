@@ -6,11 +6,12 @@ import {
   type QueryClient,
   type ScreenQueryResult,
 } from '@progres/hooks/cache'
-import { formatDayHeading, formatLongDate, type Locale } from '@progres/i18n'
+import { formatDayHeading, formatLongDate, pickLocalized, type Locale } from '@progres/i18n'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { messages } from '../copy'
 import { Icon } from '../icons'
 import { useRefetchPolicy } from '../session/useRefetchPolicy'
+import { LiveExamCountdown } from './ExamCountdown'
 import { moduleSubject } from './moduleColour'
 import { ModuleDot } from './ModuleDot'
 import {
@@ -21,11 +22,15 @@ import {
 } from './scheduleQueries'
 import {
   ALGIERS_OFFSET_MS,
+  examStartsOf,
   campusClock,
+  formatSpan,
+  sessionProgress,
   sessionStatuses,
   sessionsOfDay,
-  SessionLine,
-} from './timetableRows'
+  type SessionStatus,
+} from '@progres/hooks/schedule'
+import { SessionLine } from './timetableRows'
 
 type TimetableRead = ScreenQueryResult<readonly TimetableSession[]>
 type ExamRead = ScreenQueryResult<readonly ExamScheduleEntry[]>
@@ -42,68 +47,34 @@ interface AccueilScheduleProps {
   readonly initialTimetable?: Promise<TimetableRead>
   readonly initialExams?: Promise<ExamRead>
   /**
+   * The same two reads when Accueil already holds their results, so the first render shows the
+   * day and the next exam instead of an empty frame that fills in a moment later.
+   */
+  readonly settled?: { readonly timetable: TimetableRead | null; readonly exams: ExamRead | null }
+  /**
    * Reports the date of the oldest block on screen that a refresh failed to renew, or `null`
    * when every block shown is current. Accueil turns it into its Cached state and notice.
    */
   readonly onCached?: (fetchedAt: number | null) => void
 }
 
-const MINUTE = 60
-const HOUR = 60 * MINUTE
-const DAY = 24 * HOUR
-
-function examStart(entry: ExamScheduleEntry): number | null {
-  const date = entry.date?.match(/^\d{4}-\d{2}-\d{2}(?=T|$)/u)?.[0]
-  const time = entry.startsAt
-  if (date === undefined || time === null || !/^([01]\d|2[0-3]):[0-5]\d$/u.test(time)) {
-    return null
-  }
-  const at = Date.parse(`${date}T${time}:00+01:00`)
-  if (!Number.isFinite(at)) return null
-  // Date.parse can roll out-of-range days over into the next month.
-  return new Date(at + ALGIERS_OFFSET_MS).toISOString().startsWith(date) ? at : null
-}
-
-/** The time left as the comp shows it: days when there are any, then hours and minutes. */
-function Countdown(props: { readonly locale: Locale; readonly seconds: number }) {
-  const copy = messages[props.locale].accueil.schedule
-  const days = Math.floor(props.seconds / DAY)
-  const hours = Math.floor((props.seconds % DAY) / HOUR)
-  const minutes = Math.floor((props.seconds % HOUR) / MINUTE)
-  const units: readonly (readonly [number, string])[] = [
-    ...(days > 0 ? [[days, days === 1 ? copy.day : copy.days] as const] : []),
-    [hours, copy.hours],
-    [minutes, copy.minutes],
-  ]
-  return (
-    <div class="countdown">
-      <span>{copy.startsIn}</span>
-      <div class="countdown-units">
-        {units.map(([value, label]) => (
-          <div key={label}>
-            <bdi dir="ltr">{value}</bdi>
-            <span>{label}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  )
-}
-
 function NextExam(props: {
   readonly locale: Locale
   readonly entry: ExamScheduleEntry
   readonly at: number
-  readonly now: number
+  readonly clock: () => number
+  readonly onStarted: () => void
 }) {
-  const { locale, entry, at, now } = props
+  const { locale, entry, at } = props
   const copy = messages[locale].accueil.schedule
   const subject = moduleSubject(entry.module, locale)
   const date = formatLongDate(locale, at, 'Africa/Algiers')
 
   return (
-    <section class="exam" aria-labelledby="accueil-next-exam">
-      <h2 id="accueil-next-exam">{copy.nextExam}</h2>
+    <section class="exam guide-exam" aria-labelledby="accueil-next-exam">
+      <h2 id="accueil-next-exam" class="sr-only">
+        {copy.nextExam}
+      </h2>
       <div class="exam-panel">
         <div class="exam-info">
           {subject !== null && (
@@ -125,8 +96,77 @@ function NextExam(props: {
             </p>
           )}
         </div>
-        <Countdown locale={locale} seconds={Math.max(0, Math.ceil((at - now) / 1000))} />
+        <LiveExamCountdown locale={locale} at={at} clock={props.clock} onStarted={props.onStarted} />
       </div>
+    </section>
+  )
+}
+
+/**
+ * The class that matters now, set large: the one in progress with how much of it is left, or
+ * else today's next one with how long until it starts. The room rides beside it, because the
+ * room is what a student checks on the way.
+ */
+function NowClass(props: {
+  readonly locale: Locale
+  readonly session: TimetableSession
+  readonly status: SessionStatus
+  readonly now: number
+}) {
+  const { locale, session, status, now } = props
+  const copy = messages[locale]
+  const module = moduleSubject(session.module, locale) ?? copy.timetable[status]
+  const period = pickLocalized(session.period, locale)
+  const progress = sessionProgress(session, status, now)
+  const running = progress?.kind === 'running'
+  const share = running ? progress.share : 0
+  const units = copy.accueil.schedule
+  const until =
+    progress?.kind === 'until' ? `${units.startsIn} ${formatSpan(progress.minutes, units)}` : null
+  const left = running ? `${units.remaining} ${formatSpan(progress.minutesLeft, units)}` : null
+
+  return (
+    <section class="now guide-field-content" data-status={status} aria-labelledby="accueil-now">
+      <h2 id="accueil-now" class="guide-display">
+        {module}
+      </h2>
+      <p class="now-meta">
+        <span class="now-status guide-capsule" data-status={status}>
+          {copy.timetable[status]}
+        </span>
+        {session.room !== null && (
+          <span class="guide-capsule" data-tone="room">
+            <span>{copy.accueil.schedule.room}</span> <bdi>{session.room}</bdi>
+          </span>
+        )}
+        {period !== null && (
+          <span class="guide-capsule" data-tone="kind">
+            {period}
+          </span>
+        )}
+        {until !== null && <span class="now-until">{until}</span>}
+      </p>
+      {running && (
+        <div class="now-track">
+          <div
+            class="now-bar"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(share * 100)}
+            aria-valuetext={left ?? undefined}
+            aria-label={module}
+            style={`--share:${share.toFixed(3)}`}
+          >
+            <span />
+          </div>
+          <div class="now-times">
+            <bdi dir="ltr">{session.startsAt}</bdi>
+            <strong>{left}</strong>
+            <bdi dir="ltr">{session.endsAt}</bdi>
+          </div>
+        </div>
+      )}
     </section>
   )
 }
@@ -144,12 +184,13 @@ export function AccueilSchedule(props: AccueilScheduleProps) {
     clock,
     initialTimetable,
     initialExams,
+    settled,
     onCached,
   } = props
   const diaId = enrollment.id
   const yearCode = enrollment.yearCode
-  const [timetable, setTimetable] = useState<TimetableRead | null>(null)
-  const [examRead, setExamRead] = useState<ExamRead | null>(null)
+  const [timetable, setTimetable] = useState<TimetableRead | null>(settled?.timetable ?? null)
+  const [examRead, setExamRead] = useState<ExamRead | null>(settled?.exams ?? null)
   const clockRef = useRef(clock)
   clockRef.current = clock
   const [now, setNow] = useState(clock)
@@ -196,20 +237,15 @@ export function AccueilSchedule(props: AccueilScheduleProps) {
 
   const sessions = timetable?.data ?? []
   const examData = examRead?.data
-  const examStarts = useMemo(
-    () => (examData ?? []).flatMap((entry) => {
-      const at = examStart(entry)
-      return at === null ? [] : [{ entry, at }]
-    }).sort((a, b) => a.at - b.at),
-    [examData],
-  )
+  const examStarts = useMemo(() => examStartsOf(examData ?? []), [examData])
   const next = examStarts.find(({ at }) => at > now)
   const hasNextExam = next !== undefined
   const hasTimetable = sessions.length > 0
+  // The countdown keeps its own one-second clock; the classes only need the minute.
   useEffect(() => {
     if (!hasNextExam && !hasTimetable) return
     setNow(clockRef.current())
-    const timer = window.setInterval(() => setNow(clockRef.current()), hasNextExam ? 1000 : 60_000)
+    const timer = window.setInterval(() => setNow(clockRef.current()), 60_000)
     return () => window.clearInterval(timer)
   }, [hasNextExam, hasTimetable])
 
@@ -245,10 +281,18 @@ export function AccueilSchedule(props: AccueilScheduleProps) {
 
   const copy = messages[locale].accueil.schedule
   const dayName = formatDayHeading(locale, now, { now, timeZone: 'Africa/Algiers' })
+  // The class in progress leads; with none, today's next one does. A finished day leads with none.
+  const lead =
+    today.find((session) => statuses.get(session) === 'now') ??
+    today.find((session) => statuses.get(session) === 'next')
+  const leadStatus = lead === undefined ? undefined : statuses.get(lead)
   return (
     <>
+      {lead !== undefined && leadStatus !== undefined && (
+        <NowClass locale={locale} session={lead} status={leadStatus} now={now} />
+      )}
       {today.length > 0 && (
-        <section class="classes" aria-labelledby="accueil-today">
+        <section class="classes guide-sheet" aria-labelledby="accueil-today">
           <div class="section-heading">
             <h2 id="accueil-today">{copy.today}</h2>
             <p>
@@ -258,7 +302,7 @@ export function AccueilSchedule(props: AccueilScheduleProps) {
               </time>
             </p>
           </div>
-          <ul class="class-list">
+          <ul class="guide-ruled guide-session-list">
             {today.map((session, index) => (
               <SessionLine
                 key={`${session.id ?? ''}-${index}`}
@@ -271,7 +315,15 @@ export function AccueilSchedule(props: AccueilScheduleProps) {
           </ul>
         </section>
       )}
-      {next !== undefined && <NextExam locale={locale} entry={next.entry} at={next.at} now={now} />}
+      {next !== undefined && (
+        <NextExam
+          locale={locale}
+          entry={next.entry}
+          at={next.at}
+          clock={() => clockRef.current()}
+          onStarted={() => setNow(clockRef.current())}
+        />
+      )}
     </>
   )
 }

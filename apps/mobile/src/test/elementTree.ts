@@ -69,7 +69,9 @@ export function createNativeNameMock() {
       absoluteFill: absoluteFillObject,
       absoluteFillObject,
       create: <T>(styles: T): T => styles,
+      flatten: flattenStyle,
     },
+    useColorScheme: () => 'light',
   }
 }
 

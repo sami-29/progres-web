@@ -10,7 +10,13 @@
     "./selection": "./src/selection.ts",
     "./state": "./src/state.ts",
     "./cache": "./src/cache.ts",
-    "./grades": "./src/grades.ts"
+    "./cards": "./src/cards.ts",
+    "./transportFacts": "./src/transportFacts.ts",
+    "./releve": "./src/releve.ts",
+    "./grades": "./src/grades.ts",
+    "./moduleGrades": "./src/moduleGrades.ts",
+    "./discharge": "./src/discharge.ts",
+    "./schedule": "./src/schedule.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"

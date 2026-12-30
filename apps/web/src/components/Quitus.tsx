@@ -6,6 +6,7 @@ import {
 } from '@progres/client'
 import { type Locale } from '@progres/i18n'
 import { messages } from '../copy'
+import { overallDischarge } from '@progres/hooks/discharge'
 import type { YearSelectionStore } from '@progres/hooks/selection'
 import type { ScreenState } from '@progres/hooks/state'
 import type { ComponentChildren } from 'preact'
@@ -19,7 +20,7 @@ import {
 } from './AcademicScreen'
 import { SCREEN_CLASS } from './ScreenFrame'
 
-/** Quitus has no write and no data gate; it declares the contract's set plus the enrolment gate. */
+/** Quitus has no write and no data gate; it declares the contract's set plus the enrollment gate. */
 export const QUITUS_STATES = [
   'loading',
   'empty',
@@ -82,7 +83,11 @@ export function Quitus(props: QuitusProps) {
           {levelCopy(key)}
           {value.status === 'cleared' && <span class="sr-only"> — {statusCopy(value.status)}</span>}
         </p>
-        {value.status === 'cleared' ? null : <p data-chip>{statusCopy(value.status)}</p>}
+        {value.status === 'cleared' ? null : (
+          <p data-chip class="guide-capsule" data-tone={value.status === 'blocked' ? 'fail' : undefined}>
+            {statusCopy(value.status)}
+          </p>
+        )}
         {value.rejectionReason === null ? null : (
           <p data-reason>
             <span>{copy.reason}</span> <bdi>{value.rejectionReason}</bdi>
@@ -92,20 +97,35 @@ export function Quitus(props: QuitusProps) {
     )
   }
 
+  /** The status on the field. "Cleared" is a sentence of its own; the other two need the title. */
+  const standing = (status: DischargeStatus): ComponentChildren => (
+    <p class="quitus-standing guide-field-content guide-display">
+      {status === 'cleared' ? (
+        copy.cleared
+      ) : (
+        <>
+          {copy.title} <br />
+          {statusCopy(status)}
+        </>
+      )}
+    </p>
+  )
+
   const body = (
     data: Discharge | null,
     state: ScreenState<Discharge | null>,
   ): ComponentChildren =>
     data === null ? null : (
-    <div data-print="discharge">
-      <ul>{LEVELS.map((key) => level(data, key))}</ul>
-      {(state.kind === 'ready' || state.kind === 'cached') && (
-        <button type="button" data-print-hide="true" data-secondary="" onClick={print}>
-          {copy.print}
-        </button>
-      )}
-    </div>
-  )
+      <div data-print="discharge">
+        {standing(overallDischarge(data))}
+        <ul class="guide-sheet guide-ruled">{LEVELS.map((key) => level(data, key))}</ul>
+        {(state.kind === 'ready' || state.kind === 'cached') && (
+          <button type="button" class="quitus-print" data-print-hide="true" onClick={print}>
+            {copy.print}
+          </button>
+        )}
+      </div>
+    )
 
   return (
     <AcademicScreen<Discharge | null, QuitusClient>

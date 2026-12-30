@@ -3,7 +3,7 @@ import { messages, type Locale } from '@progres/i18n'
 import type { FreshnessTier } from '@progres/hooks'
 import { SCREEN_STATES, type ScreenKind } from './academic'
 
-/** Read-only, with no action: the contract's set plus the enrolment gate. */
+/** Read-only, with no action: the contract's set plus the enrollment gate. */
 export const HEBERGEMENT_STATES: readonly ScreenKind[] = SCREEN_STATES
 
 /** The residence record is Slow: it changes when MESRS records a new year (ADR 0004). */
@@ -35,6 +35,7 @@ export interface HebergementRow {
 
 export interface HebergementView {
   readonly labels: HebergementLabels
+  readonly onRecord: string
   readonly rows: readonly HebergementRow[]
 }
 
@@ -47,6 +48,7 @@ export function hebergementView(locale: Locale, rows: readonly Accommodation[]):
   const label = (value: string | null): string => value ?? copy.notProvided
 
   return {
+    onRecord: copy.onRecord,
     labels: {
       year: copy.year,
       provider: copy.provider,

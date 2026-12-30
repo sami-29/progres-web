@@ -1,14 +1,25 @@
 import type { ProgresClient } from '@progres/client'
+import { guideTints } from '@progres/guide-map'
 import { createProgresQueryOptions } from '@progres/hooks'
 import { DEFAULT_LOCALE, messages, type Locale } from '@progres/i18n'
 import { useQueryClient } from '@tanstack/react-query'
-import { useMemo, useSyncExternalStore } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { Fragment, useEffect, useMemo, useSyncExternalStore } from 'react'
+import { Pressable, View } from 'react-native'
+import { Text } from '../components/Text'
 import { ScreenFrame } from '../components/ScreenFrame'
+import { useGuideFrameStyles } from '../components/GuideFrame'
+import { SkeletonBlock } from '../components/notices'
 import { RowAction } from '../components/parts'
-import { YearLine } from '../components/YearLine'
-import { COLORS, RADIUS, SPACING } from '../components/theme'
-import { noScreenRead, screenView, staleTimeOf, stateMessage } from './academic'
+import { YearPicker } from '../components/YearPicker'
+import { radius, space, themedStyles, wash } from '../theme'
+import {
+  frameGate,
+  keepHeld,
+  noScreenRead,
+  screenView,
+  staleTimeOf,
+  stateMessage,
+} from './academic'
 import {
   SITUATION_SEGMENTS,
   SITUATION_STATES,
@@ -17,7 +28,9 @@ import {
   segmentView,
   situationSpec,
   situationText,
+  situationView,
   type SegmentResult,
+  type SegmentState,
 } from './situation'
 import { useAcademicFrame } from './useAcademicFrame'
 
@@ -27,12 +40,15 @@ export interface SituationScreenProps {
 }
 
 /**
- * Situation administrative on the phone: four segments, each read the first time it is opened
- * and never on mount. Absences, exclusions, congés and dettes were empty in the only capture, so
- * a non-empty answer is worded as an unavailable detail rather than an invented row. A Saved
- * copy reads the cache and never calls MESRS.
+ * Situation administrative on the phone: all four sections are read on entry. When none has
+ * anything on record the field says so in one line; otherwise only the sections with entries (or
+ * a failed read) are listed, each one expandable. Their rows were never captured, so a section
+ * opens onto an unavailable detail rather than an invented row. A Saved copy reads the cache and
+ * never calls MESRS.
  */
 export function SituationScreen({ client, locale = DEFAULT_LOCALE }: SituationScreenProps) {
+  const styles = useStyles()
+  const guide = useGuideFrameStyles()
   const academic = useAcademicFrame(client, locale)
   const queryClient = useQueryClient()
   const scope = academic.frame.scope
@@ -41,13 +57,18 @@ export function SituationScreen({ client, locale = DEFAULT_LOCALE }: SituationSc
 
   const view = screenView<true>(
     {
-      frame: academic.context,
-      query: noScreenRead,
+      ...keepHeld(
+        academic.context,
+        noScreenRead,
+        scope === null || academic.heldAt === null
+          ? null
+          : { data: true, dataUpdatedAt: academic.heldAt },
+      ),
       session,
       online: academic.online,
       now: Date.now(),
       staleTime: staleTimeOf(SITUATION_TIER, scope, academic.currentYearCode),
-      gate: academic.frame.gate,
+      gate: frameGate(academic.context, academic.frame),
     },
     locale,
   )
@@ -69,8 +90,23 @@ export function SituationScreen({ client, locale = DEFAULT_LOCALE }: SituationSc
     [client, keys, scope, session, queryClient],
   )
 
-  const opened = useSyncExternalStore(controller.subscribe, controller.open, controller.open)
+  useEffect(() => {
+    if (scope !== null && keys !== null) controller.start()
+  }, [controller, scope, keys])
+
+  // The snapshot names every segment's state, so an answer that lands redraws its row.
+  const snapshot = (): string =>
+    [controller.open(), ...SITUATION_SEGMENTS.map((segment) => stateKey(controller.state(segment)))].join()
+  useSyncExternalStore(controller.subscribe, snapshot, snapshot)
+  const opened = controller.open()
   const copy = situationText(locale)
+  const situation = situationView(
+    locale,
+    SITUATION_SEGMENTS.map((segment) => controller.state(segment)),
+  )
+  const shows = view.kind === 'ready' || view.kind === 'cached' || view.kind === 'saved-copy'
+  const fact = shows ? situation.standing : null
+  const sections = shows ? situation.sections : []
 
   return (
     <ScreenFrame
@@ -83,58 +119,105 @@ export function SituationScreen({ client, locale = DEFAULT_LOCALE }: SituationSc
       onRetry={() => {
         academic.refresh()
       }}
-      header={<YearLine locale={locale} frame={academic} />}
-    >
-      {SITUATION_SEGMENTS.map((segment) => {
-        const shown = segmentView(locale, segment, controller.state(segment))
-        const isOpen = opened === segment
-        return (
-          <View key={segment} style={styles.segment} testID={`situation:${segment}`}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ expanded: isOpen }}
-              onPress={() => controller.toggle(segment)}
-              style={styles.toggle}
-            >
-              <Text style={styles.toggleLabel}>{shown.label}</Text>
-            </Pressable>
-            {isOpen && shown.message !== null ? (
-              <Text style={styles.message}>{shown.message}</Text>
-            ) : null}
-            {isOpen && shown.retry ? (
-              <RowAction
-                label={messages[locale].state.retry}
-                onPress={() => controller.retry(segment)}
-                testID={`situation:retry:${segment}`}
-              />
-            ) : null}
+      header={
+        academic.frame.selected === null ? null : (
+          <View style={guide.sheet}>
+            <YearPicker
+              locale={locale}
+              options={academic.frame.entries}
+              selectedDiaId={academic.frame.selected?.diaId ?? null}
+              currentYearCode={academic.currentYearCode}
+              onSelect={academic.select}
+            />
           </View>
         )
-      })}
+      }
+      // Until the four reads prove a standing, the title stands there.
+      drawTitle={fact === null}
+      field={
+        view.kind === 'loading' || (shows && fact === null && sections.length === 0) ? (
+          <SkeletonBlock height={96} />
+        ) : fact === null ? null : (
+          <Text style={guide.sentence}>{fact}</Text>
+        )
+      }
+    >
+      {sections.length === 0 ? null : (
+        <View style={guide.sheet}>
+          {sections.map((segment, index) => {
+            const shown = segmentView(locale, segment, controller.state(segment))
+            const isOpen = opened === segment
+            return (
+              <Fragment key={segment}>
+                {index === 0 ? null : <View style={guide.rule} />}
+                <View testID={`situation:${segment}`}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: isOpen }}
+                    onPress={() => controller.toggle(segment)}
+                    style={[styles.toggle, isOpen ? styles.open : null]}
+                  >
+                    <Text style={guide.rowModule}>{shown.label}</Text>
+                    <View
+                      accessibilityElementsHidden
+                      importantForAccessibility="no-hide-descendants"
+                      style={[styles.caret, isOpen ? styles.caretOpen : null]}
+                    />
+                  </Pressable>
+                  {isOpen && (shown.message !== null || shown.retry) ? (
+                    <View style={styles.panel}>
+                      {shown.message === null ? null : (
+                        <Text style={guide.muted}>{shown.message}</Text>
+                      )}
+                      {shown.retry ? (
+                        <RowAction
+                          label={messages[locale].state.retry}
+                          onPress={() => controller.retry(segment)}
+                          testID={`situation:retry:${segment}`}
+                        />
+                      ) : null}
+                    </View>
+                  ) : null}
+                </View>
+              </Fragment>
+            )
+          })}
+        </View>
+      )}
     </ScreenFrame>
   )
 }
 
-const styles = StyleSheet.create({
-  segment: {
-    backgroundColor: COLORS.surface,
-    borderColor: COLORS.line,
-    borderRadius: RADIUS.card,
-    borderWidth: StyleSheet.hairlineWidth,
-    gap: SPACING.small,
-    padding: SPACING.medium,
-  },
+const stateKey = (state: SegmentState): string =>
+  state.status === 'ready' ? state.result : state.status
+
+const useStyles = themedStyles((colours) => ({
   toggle: {
-    justifyContent: 'center',
-    minHeight: SPACING.tap,
+    alignItems: 'center',
+    borderRadius: radius.row,
+    flexDirection: 'row',
+    gap: space.sm,
+    justifyContent: 'space-between',
+    minHeight: 60,
+    paddingHorizontal: space.sm,
   },
-  toggleLabel: {
-    color: COLORS.ink,
-    fontSize: 16,
-    fontWeight: '600',
+  open: {
+    backgroundColor: wash(colours.surface, colours.ink, guideTints.locator),
   },
-  message: {
-    color: COLORS.muted,
-    fontSize: 14,
+  caret: {
+    borderBottomWidth: 2,
+    borderColor: colours.ink,
+    borderRightWidth: 2,
+    height: 8,
+    marginHorizontal: space.xs,
+    transform: [{ rotate: '45deg' }],
+    width: 8,
   },
-})
+  caretOpen: {
+    transform: [{ rotate: '225deg' }],
+  },
+  panel: {
+    gap: space.xs,
+    padding: space.sm,
+  },
+}))

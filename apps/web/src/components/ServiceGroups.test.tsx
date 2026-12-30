@@ -63,4 +63,16 @@ describe('the service rows Accueil lists', () => {
     expect(account.querySelector('h2')).toBeNull()
     expect(account.querySelectorAll('a')).toHaveLength(1)
   })
+
+  it('uses neutral headings for mixed services in any group order', () => {
+    const { container } = render(
+      <ServiceGroups locale="fr" groups={[...SERVICE_GROUPS].reverse()} heading="h2" />,
+    )
+    const headings = [...container.querySelectorAll('h2')]
+    expect(headings.map((heading) => heading.getAttribute('data-tone'))).toEqual([
+      'neutral',
+      'neutral',
+      'neutral',
+    ])
+  })
 })

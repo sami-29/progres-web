@@ -1471,7 +1471,7 @@ describe('academic reads for the year selector', () => {
     return { client, upstream }
   }
 
-  it('reads the enrolments of the signed-in student with a plain GET', async () => {
+  it('reads the enrollments of the signed-in student with a plain GET', async () => {
     const { client, upstream } = signedInWith(() =>
       json([{ id: 12, anneeAcademiqueCode: '2026-2027' }]),
     )
@@ -1501,7 +1501,7 @@ describe('academic reads for the year selector', () => {
     await expect(empty.getCurrentYear()).resolves.toBeNull()
   })
 
-  it('reads the group and the section of one enrolment', async () => {
+  it('reads the group and the section of one enrollment', async () => {
     const { client, upstream } = signedInWith(() =>
       json([{ id: 7, nomGroupePedagogique: 'Groupe 1', nomSection: 'Section B' }]),
     )
@@ -1532,7 +1532,7 @@ describe('academic reads for the year selector', () => {
   })
 })
 
-describe('the profile photo and the enrolments', () => {
+describe('the profile photo and the enrollments', () => {
   const signedInWith = (
     respond: (call: RecordedCall, index: number) => Response | Promise<Response>,
   ) => {
@@ -1560,7 +1560,7 @@ describe('the profile photo and the enrolments', () => {
       headers: { 'content-type': contentType },
     })
 
-  it('reads the enrolments from the plural path and normalises them', async () => {
+  it('reads the enrollments from the plural path and normalises them', async () => {
     const { client, upstream } = signedInWith(() =>
       json([
         {
@@ -1601,7 +1601,7 @@ describe('the profile photo and the enrolments', () => {
     expect(second).toMatchObject({ establishmentId: null, registrationNumber: null })
   })
 
-  it('answers no enrolments when MESRS answers nothing', async () => {
+  it('answers no enrollments when MESRS answers nothing', async () => {
     const { client } = signedInWith(() => json(null))
 
     await client.login({ username: 'S123456', password: 'secret' })
@@ -1687,7 +1687,7 @@ describe('the profile photo and the enrolments', () => {
     await expect(notAnImage.client.getStudentPhoto(studentUuid)).resolves.toBeNull()
   })
 
-  it('refuses a server error rather than pretending there is no photo or no enrolment', async () => {
+  it('refuses a server error rather than pretending there is no photo or no enrollment', async () => {
     const photo = signedInWith(() => json({}, 500))
     const enrollments = signedInWith(() => json({}, 500))
     await photo.client.login({ username: 'S123456', password: 'secret' })
@@ -1702,7 +1702,7 @@ describe('the profile photo and the enrolments', () => {
     expect(enrollments.upstream.calls).toHaveLength(4)
   })
 
-  it('sends no photo or enrolment request once the session ended', async () => {
+  it('sends no photo or enrollment request once the session ended', async () => {
     const { client, upstream } = signedInWith(() => json({}))
     await client.login({ username: 'S123456', password: 'secret' })
     await client.endSession()
@@ -1812,7 +1812,7 @@ describe('timetable and exam schedule reads', () => {
     return { client, upstream }
   }
 
-  it('reads the weekly timetable of one enrolment with a plain GET', async () => {
+  it('reads the weekly timetable of one enrollment with a plain GET', async () => {
     const { client, upstream } = signedInWith(() =>
       json([{ id: 1, day: 1, hourlyRangeStart: '08:00:00', mcLibelleFr: 'Algorithmique' }]),
     )

@@ -1,5 +1,7 @@
 import type { ExamScheduleEntry } from '@progres/client'
+import { examStartsOf, untimedExamFrom } from '@progres/hooks/schedule'
 import { formatLongDate, interpolate, messages, pickLocalized, type Locale } from '@progres/i18n'
+import { moduleHue } from '@progres/hooks/grades'
 import { screenChrome, type ScreenChrome } from './chrome'
 import { resolveState, stateData, type QueryInput } from './model'
 
@@ -20,6 +22,8 @@ export interface DateGroup {
 export interface ExamRow {
   readonly key: string
   readonly module: string | null
+  /** The module's hue in the colour key; `null` for a sitting with no module. */
+  readonly hue: number | null
   readonly time: string | null
   readonly duration: string | null
   readonly room: string | null
@@ -37,6 +41,33 @@ export interface ExamDayView {
 
 export interface ExamScheduleModel extends ScreenChrome {
   readonly days: readonly ExamDayView[]
+  readonly lead: ExamLead | null
+}
+
+export interface ExamLead {
+  readonly module: string
+  readonly date: string
+  readonly time: string | null
+  readonly room: string | null
+  readonly countdownAt: number | null
+}
+
+export function examLead(
+  entries: readonly ExamScheduleEntry[],
+  locale: Locale,
+  now: number,
+  includeUntimed = false,
+): ExamLead | null {
+  const next = examStartsOf(entries).find(({ at }) => at > now)
+  const lead = next ?? (includeUntimed ? untimedExamFrom(entries, now) : undefined)
+  if (lead === undefined) return null
+  return {
+    module: pickLocalized(lead.entry.module, locale) ?? messages[locale].accueil.schedule.nextExam,
+    date: formatLongDate(locale, lead.at, 'Africa/Algiers'),
+    time: next?.entry.startsAt ?? null,
+    room: lead.entry.room,
+    countdownAt: next?.at ?? null,
+  }
 }
 
 export type ExamScheduleInput = QueryInput<readonly ExamScheduleEntry[]> & {
@@ -111,7 +142,7 @@ export function groupExams(
 
 /**
  * Planning examens: every sitting grouped by date, then by period, read from the offer and level
- * the selected enrolment belongs to. A past year is read-only, with one way back to this year.
+ * the selected enrollment belongs to. A past year is read-only, with one way back to this year.
  */
 export function examScheduleModel(input: ExamScheduleInput): ExamScheduleModel {
   const self = messages[input.locale].examSchedule
@@ -130,7 +161,7 @@ export function examScheduleModel(input: ExamScheduleInput): ExamScheduleModel {
     },
     emptyText: self.empty,
   })
-  if (exams.length === 0) return { ...chrome, days: [] }
+  if (exams.length === 0) return { ...chrome, days: [], lead: null }
 
   const days = groupExams(exams, input.locale, {
     periodUnknown: self.periodUnknown,
@@ -142,6 +173,7 @@ export function examScheduleModel(input: ExamScheduleInput): ExamScheduleModel {
       entries: period.entries.map((entry, index): ExamRow => ({
         key: `${group.label}-${period.label}-${entry.module.fr ?? index}`,
         module: pickLocalized(entry.module, input.locale),
+        hue: moduleHue(entry.module),
         time: entry.startsAt,
         duration:
           entry.durationMinutes === null
@@ -152,5 +184,5 @@ export function examScheduleModel(input: ExamScheduleInput): ExamScheduleModel {
     })),
   }))
 
-  return { ...chrome, days }
+  return { ...chrome, days, lead: examLead(exams, input.locale, input.now, true) }
 }

@@ -812,7 +812,7 @@ describe('proxy resource ownership', () => {
     expect(harness.calls).toHaveLength(1)
   })
 
-  it('checks the uuid on an enrolment route and leaves diaId to upstream', async () => {
+  it('checks the uuid on an enrollment route and leaves diaId to upstream', async () => {
     const harness = createHarness()
 
     const foreign = await readAs(

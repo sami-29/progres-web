@@ -155,15 +155,15 @@ describe('enrollment', () => {
   })
 })
 
-describe('enrolments and groups', () => {
-  it('maps a payload that is not an array to no enrolments and no groups', () => {
+describe('enrollments and groups', () => {
+  it('maps a payload that is not an array to no enrollments and no groups', () => {
     expect(toEnrollments(undefined)).toEqual([])
     expect(toEnrollments(null)).toEqual([])
     expect(toGroups(undefined)).toEqual([])
     expect(toGroups(null)).toEqual([])
   })
 
-  it('keeps one row per enrolment, newest key included, and invents none', () => {
+  it('keeps one row per enrollment, newest key included, and invents none', () => {
     const rows = toEnrollments([{ id: 2, anneeAcademiqueCode: '2025-2026' }, { id: 3 }])
 
     expect(rows.map((row) => row.id)).toEqual([2, 3])
@@ -559,6 +559,16 @@ describe('announcements', () => {
     expect(toAnnouncements(null)).toEqual([])
     expect(toAnnouncements(undefined)).toEqual([])
     expect(toAnnouncements({} as never)).toEqual([])
+  })
+
+  it('drops a banner with no words in French or Arabic, since no screen draws its image alone', () => {
+    expect(
+      toAnnouncements([
+        { id: 6, titleFr: '', titleAr: '', image: 'banner.png' },
+        { id: 8, titleEn: 'News' },
+        { id: 7, titleAr: 'إعلان' },
+      ]).map((row) => row.id),
+    ).toEqual([7])
   })
 
   it('keeps a missing description as null, never an empty shell', () => {

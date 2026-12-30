@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DESTINATIONS } from '../navigation'
-import { academicCss, compactCss, shellNavCss } from './theme'
+import { compactCss, notesCss, shellNavCss } from './theme'
 
 const compact = compactCss(shellNavCss)
 const phoneAt = compact.indexOf('@media (max-width:670px)')
@@ -18,11 +18,12 @@ describe('the shell navigation', () => {
     expect(wide).not.toContain('position:fixed')
   })
 
-  it('is a bar of one cell per destination, fixed to the bottom edge on a phone', () => {
+  it('is a bar of one cell per destination, floating over the bottom edge on a phone', () => {
     const bar = rule(phone, '.masthead nav')
     expect(bar).toContain('position:fixed')
-    expect(bar).toContain('inset-block-end:0')
-    expect(bar).toContain('inset-inline:0')
+    expect(bar).toContain('inset-block-end:12px')
+    expect(bar).toContain('inset-inline:12px')
+    expect(bar).toContain('background:var(--bar)')
     // One cell per destination and no spare: a leftover fifth cell left dead space at the end.
     expect(bar).toContain(`grid-template-columns:repeat(${DESTINATIONS.length},minmax(0,1fr))`)
   })
@@ -47,11 +48,11 @@ describe('the shell navigation', () => {
 })
 
 describe('the pickers', () => {
-  const sheet = compactCss(academicCss)
+  const sheet = compactCss(notesCss)
 
   it('replaces the browser arrow with a chevron drawn in a token colour', () => {
-    expect(rule(sheet, '.picker > select')).toContain('appearance:none')
-    const chevron = rule(sheet, '.picker > svg')
+    expect(rule(sheet, '.notes .picker > select')).toContain('appearance:none')
+    const chevron = rule(sheet, '.notes .picker > svg')
     expect(chevron).toContain('pointer-events:none')
     expect(chevron).toMatch(/color:var\(--[\w-]+\)/)
     expect(chevron).toContain('inset-inline-end:')

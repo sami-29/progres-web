@@ -18,7 +18,7 @@ import {
 
 const UUID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
 const OTHER_UUID = '11111111-2222-3333-4444-555555555555'
-const ENROLMENT_UUID = '4f2a6b0c-1111-2222-3333-444455556666'
+const ENROLLMENT_UUID = '4f2a6b0c-1111-2222-3333-444455556666'
 const DIA_ID = 42
 const HOUR = 60 * 60 * 1000
 const DAY = 24 * HOUR
@@ -28,7 +28,7 @@ const otherKeys = createStudentKeys(OTHER_UUID)
 
 const enrollment: Enrollment = {
   id: asEnrollmentId(DIA_ID),
-  uuid: asEnrollmentUuid(ENROLMENT_UUID),
+  uuid: asEnrollmentUuid(ENROLLMENT_UUID),
   yearCode: '2026-2027',
   level: { fr: null, ar: null },
   offer: { id: null, levelId: null },
@@ -115,7 +115,7 @@ describe('Saved copy date', () => {
 })
 
 describe('Cartes in the Saved copy', () => {
-  it('builds the QR payloads from the cached enrolment, with no request to make', () => {
+  it('builds the QR payloads from the cached enrollment, with no request to make', () => {
     const queryClient = createQueryClient()
     queryClient.setQueryData(keys.enrollments(), [enrollment])
     queryClient.setQueryData(keys.accommodation(DIA_ID), [])
@@ -123,8 +123,8 @@ describe('Cartes in the Saved copy', () => {
     const cards = readSavedCards(queryClient, DIA_ID)
 
     expect(cards.enrollment?.id).toBe(DIA_ID)
-    expect(cards.inscription).toBe(`/checkInscription/${ENROLMENT_UUID}`)
-    expect(cards.transport).toBe(`/checkTransport/${ENROLMENT_UUID}`)
+    expect(cards.inscription).toBe(`/checkInscription/${ENROLLMENT_UUID}`)
+    expect(cards.transport).toBe(`/checkTransport/${ENROLLMENT_UUID}`)
     // An empty accommodation record is the "no hébergement record" gate, never an invented code.
     expect(cards.accommodation).toBeNull()
   })
@@ -135,7 +135,7 @@ describe('Cartes in the Saved copy', () => {
     queryClient.setQueryData(keys.accommodation(DIA_ID), [{ id: 1 }])
 
     expect(readSavedCards(queryClient, DIA_ID).accommodation).toBe(
-      `checkHebergement/${ENROLMENT_UUID}`,
+      `checkHebergement/${ENROLLMENT_UUID}`,
     )
   })
 
@@ -150,7 +150,7 @@ describe('Cartes in the Saved copy', () => {
       accommodation: null,
     })
     expect(readSavedCards(queryClient).inscription).toBe(
-      `/checkInscription/${ENROLMENT_UUID}`,
+      `/checkInscription/${ENROLLMENT_UUID}`,
     )
   })
 })

@@ -56,7 +56,7 @@ describe('Planning examens on the phone', () => {
     expect(input({ status: 'error' }).kind).toBe('error')
     expect(input({ data: [] }).kind).toBe('empty')
     expect(input({ session: 'saved' }).kind).toBe('saved-copy')
-    expect(input({ gate: { reason: 'no-enrolment' } }).kind).toBe('gated')
+    expect(input({ gate: { reason: 'no-enrollment' } }).kind).toBe('gated')
     expect(input({ online: false }).kind).toBe('cached')
     expect(input({ dataUpdatedAt: NOW - 2 * STALE_TIME }).kind).toBe('cached')
   })
@@ -117,6 +117,32 @@ describe('Planning examens on the phone', () => {
     expect(entry?.time).toBe('09:00')
     expect(entry?.duration).toBe('90 min')
     expect(entry?.room).toBe('Salle 4')
+  })
+
+  it('leads with the next timed exam on the Algiers clock and keeps the untimed sitting in the list', () => {
+    const model = input({
+      data: [
+        examEntry('2026-11-03', '09:00', 'Systèmes'),
+        examEntry('2026-11-02', null, 'Anglais'),
+        examEntry('2026-11-02', '09:00', 'Algorithmique'),
+      ],
+    })
+
+    expect(model.lead).toMatchObject({
+      module: 'Algorithmique',
+      countdownAt: Date.UTC(2026, 10, 2, 8),
+      time: '09:00',
+      room: 'Salle 4',
+    })
+    expect(model.days[0]?.periods[0]?.entries.map((entry) => entry.module)).toContain('Anglais')
+  })
+
+  it('leads with a dated untimed sitting when there is no countdown', () => {
+    expect(input({ data: [examEntry('2026-11-02', null, 'Anglais')] }).lead).toMatchObject({
+      module: 'Anglais',
+      countdownAt: null,
+      time: null,
+    })
   })
 
   it('says nothing is published on Empty, with no retry', () => {

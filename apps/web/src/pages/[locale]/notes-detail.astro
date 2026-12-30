@@ -2,7 +2,6 @@
 import { GradeDetail } from '../../components/GradeDetail'
 import Shell from '../../layouts/Shell.astro'
 import { href } from '../../routes'
-import { compactCss, gradeDetailCss } from '../../styles/theme'
 import { LOCALES, documentAttributes, messages, type Locale } from '@progres/i18n'
 
 /**
@@ -20,7 +19,6 @@ const copy = messages[locale]
 ---
 
 <Shell screen="gradeDetail" locale={lang} dir={dir} title={`${copy.gradeDetail.title} — ${copy.appName}`}>
-  <style is:global set:html={compactCss(gradeDetailCss)}></style>
   <GradeDetail
     client:load
     locale={locale}

@@ -23,6 +23,10 @@ export default defineConfig({
           name: 'workspace',
           include: ['packages/*/src/**/*.test.{ts,tsx}', 'apps/web/src/**/*.test.{ts,tsx}'],
           testTimeout: TEST_TIMEOUT_MS,
+          // A stub never outlives its test, so a test that stubbed an env var or a global and did not
+          // undo it cannot break whichever test runs next in a shuffled order.
+          unstubEnvs: true,
+          unstubGlobals: true,
         },
       },
       {
@@ -35,7 +39,10 @@ export default defineConfig({
         test: {
           name: 'mobile',
           include: ['apps/mobile/src/**/*.test.{ts,tsx}'],
+          setupFiles: ['apps/mobile/src/test/setup.ts'],
           testTimeout: TEST_TIMEOUT_MS,
+          unstubEnvs: true,
+          unstubGlobals: true,
         },
       },
     ],

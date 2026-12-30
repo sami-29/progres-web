@@ -4,7 +4,7 @@ import { messages } from '../copy'
 import { YearPicker } from './YearPicker'
 import type { YearSelection } from '@progres/hooks/selection'
 
-/** One enrolment as the picker shows it: the year, and the student's own filière label. */
+/** One enrollment as the picker shows it: the year, and the student's own filière label. */
 export interface YearBarEnrollment {
   readonly diaId: number
   readonly yearCode: string | null
@@ -28,21 +28,21 @@ export interface YearBarProps {
 /**
  * The year picker every year-dependent screen carries, under its title and in the same place:
  * the selected year is always on screen, past years included (a past year is read like any other,
- * it just never refetches). One enrolment is a fixed label, never a control. A student with no
- * enrolment has no year to show, so the bar names why and offers the one way out (ADR 0006).
+ * it just never refetches). One enrollment is a fixed label, never a control. A student with no
+ * enrollment has no year to show, so the bar names why and offers the one way out (ADR 0006).
  */
 export function YearBar(props: YearBarProps) {
   const copy = messages[props.locale]
 
   if (props.enrollments.length === 0) {
     return (
-      <section data-gate="no-enrolment">
+      <section data-gate="no-enrollment">
         <p>
           {props.currentYearCode === null
-            ? copy.gates.noEnrolmentNoYear
-            : interpolate(copy.gates.noEnrolment, { year: props.currentYearCode })}
+            ? copy.gates.noEnrollmentNoYear
+            : interpolate(copy.gates.noEnrollment, { year: props.currentYearCode })}
         </p>
-        <a href={props.enrollmentsHref}>{copy.gates.noEnrolmentAction}</a>
+        <a href={props.enrollmentsHref}>{copy.gates.noEnrollmentAction}</a>
       </section>
     )
   }

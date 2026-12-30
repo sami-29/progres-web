@@ -9,11 +9,11 @@ Not affiliated with MESRS.
 ## How it works
 
 ```
-browser ──► /api/* on the app's own origin ──► progres.mesrs.dz
-phone   ─────────────────────────────────────► progres.mesrs.dz
+browser ──► Cloudflare ──► /api/* on the app's own origin ──► progres.mesrs.dz
+phone   ────────────────────────────────────────────────────► progres.mesrs.dz
 ```
 
-MESRS sends no CORS headers, so a browser cannot call it directly. The web app therefore talks to one thin proxy route on its own origin. The proxy matches the request against a generated allowlist of MESRS routes, forwards it unchanged, and moves the token MESRS issued into an `HttpOnly` cookie that page scripts cannot read. Everything else returns 404.
+MESRS sends no CORS headers, so a browser cannot call it directly. The web app therefore talks to one thin proxy route on its own origin. The proxy matches the request against a generated allowlist of MESRS routes, forwards it unchanged, and moves the token MESRS issued into an `HttpOnly` cookie that page scripts cannot read. Everything else returns 404. The hosted site sits behind Cloudflare, which decrypts each request, a sign-in included, before passing it to the proxy.
 
 The phone app has no proxy in the middle. It calls MESRS straight from the device and keeps the session in the OS keychain.
 
@@ -23,7 +23,7 @@ Both clients share the same TypeScript core, so a request and its normalisation 
 
 | Where | What is there |
 |---|---|
-| The proxy's server | Nothing. No database, no session store, no queue: the session is the cookie, sent back by the browser on each request. Nothing is written to disk, and no request is logged with its password, body, cookie or token. |
+| The proxy's server | Nothing. No database, no session store, no queue: the session is the cookie, sent back by the browser on each request. Its log has four fields per request (method, route, status, time), never a password, body, cookie or token. |
 | The cookie `__Host-progres_session` | The MESRS session token, `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`. Page scripts cannot read it, and it never appears in a URL. |
 | Your browser's storage | Your identity (`progres.session`: student id, name, matricule, expiry, no password), the year you were reading, and a cache of the screens you already opened so they paint before the network answers. Signing out, or a session ending, clears all of it. |
 | Your phone | The session token in the OS keychain, marked this-device-only, and the same kind of local cache. Signing out wipes both. |

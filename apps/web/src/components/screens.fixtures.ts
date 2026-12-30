@@ -30,7 +30,7 @@ export const identity: SessionIdentity = {
 
 export const enrollment = (id: number, yearCode: string): Enrollment => ({
   id: asEnrollmentId(id),
-  uuid: asEnrollmentUuid(`enrolment-${id}`),
+  uuid: asEnrollmentUuid(`enrollment-${id}`),
   yearCode,
   level: { fr: 'Licence 2', ar: 'ليسانس 2' },
   offer: { id: null, levelId: null },

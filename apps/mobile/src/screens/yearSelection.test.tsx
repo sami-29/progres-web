@@ -8,6 +8,7 @@ import {
   asOfferId,
   type Enrollment,
   type ExamGrade,
+  type ExamScheduleEntry,
   type Period,
   type PeriodReport,
   type ProgresClient,
@@ -104,6 +105,15 @@ const timetableFor = (diaId: number): TimetableSession[] => [
   },
 ]
 
+const upcomingExam: ExamScheduleEntry = {
+  date: '2026-12-14',
+  startsAt: '09:30',
+  durationMinutes: 90,
+  room: 'B12',
+  module: { fr: 'Réseaux', ar: 'الشبكات' },
+  period: { fr: 'Semestre 1', ar: 'السداسي 1' },
+}
+
 const periodFor = (levelId: number): Period[] => [
   { id: levelId, rank: 1, label: { fr: 'Semestre 1', ar: 'السداسي 1' } },
 ]
@@ -179,6 +189,7 @@ function createFakeClient(options: FakeClientOptions = {}) {
       calls.timetable.push(diaId)
       return timetableFor(diaId)
     },
+    getExamSchedule: async () => [upcomingExam],
     getPeriods: async (levelId: number) => periodFor(levelId),
     getExamGrades: async (diaId: number) => {
       calls.examGrades.push(diaId)
@@ -240,6 +251,22 @@ function findButton(container: Element, text: string): HTMLButtonElement {
   return found
 }
 
+/** Opens the year picker inside `container` and chooses the year that reads `year`. */
+async function chooseYear(container: Element, year: string): Promise<void> {
+  const trigger = container.querySelector<HTMLButtonElement>('[data-testid="year-picker"]')
+  if (trigger === null) throw new Error(`No year picker in: ${container.textContent}`)
+  await press(trigger)
+  const option = [...container.querySelectorAll<HTMLButtonElement>('[data-testid^="year-picker:"]')].find(
+    (entry) => entry.textContent?.includes(year),
+  )
+  if (option === undefined) throw new Error(`No year ${year} in: ${container.textContent}`)
+  await press(option)
+}
+
+/** The year the closed picker inside `container` shows. */
+const shownYear = (container: Element): string =>
+  container.querySelector('[data-testid="year-picker"]')?.textContent ?? ''
+
 const mounted: MountedTree[] = []
 
 afterEach(async () => {
@@ -249,7 +276,40 @@ afterEach(async () => {
 })
 
 describe('mobile year selector wiring (#54)', () => {
-  it('lets a student with only historical enrolments switch years from the Home header', async () => {
+  it('shows the current class, next exam and latest closed semester on Home', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 13, 8))
+    const { client } = createFakeClient()
+    const services = createServices({ client })
+    const open = vi.fn()
+    try {
+      const tree = await mountReact(
+        <AppServicesContext.Provider value={services}>
+          <QueryClientProvider client={services.queryClient}>
+            <NavigationContext.Provider value={{ open }}>
+              <HomeScreen />
+            </NavigationContext.Provider>
+          </QueryClientProvider>
+        </AppServicesContext.Provider>,
+      )
+      mounted.push(tree)
+
+      expect(tree.container.textContent).toContain(messages.fr.timetable.now)
+      expect(tree.container.textContent).toContain('Réseaux')
+      expect(tree.container.textContent).toContain('B12')
+      expect(tree.container.textContent).toContain('15,5')
+      expect(tree.container.textContent).toContain(messages.fr.grades.pass)
+      const notesButtons = [...tree.container.querySelectorAll('button')].filter(
+        (button) => button.textContent === messages.fr.destinations.notes,
+      )
+      expect(notesButtons.length).toBeGreaterThan(1)
+      await press(notesButtons[1]!)
+      expect(open).toHaveBeenCalledWith('notes')
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  it('lets a student with only historical enrollments switch years from the Home header', async () => {
     const { client } = createFakeClient({
       enrollments: [olderEnrollment, previousEnrollment],
       currentYearCode: CURRENT,
@@ -266,12 +326,12 @@ describe('mobile year selector wiring (#54)', () => {
     )
     mounted.push(tree)
 
-    // Real accounts with no current-year enrolment still need to switch among their past years.
-    const olderButton = findButton(tree.container, OLDER)
-    expect(tree.container.textContent).toContain(messages.fr.gates.historicalYearShort)
-    await press(olderButton)
+    // Real accounts with no current-year enrollment still need to switch among their past years.
+    // A past year is read like any other: no read-only wording.
+    expect(tree.container.textContent).not.toContain('Lecture seule')
+    await chooseYear(tree.container, OLDER)
 
-    expect(findButton(tree.container, OLDER).getAttribute('aria-selected')).toBe('true')
+    expect(shownYear(tree.container)).toContain(OLDER)
     expect(tree.container.textContent).toContain('Licence 3 · Algorithmique')
     const persisted = await createYearSelectionStore({ store: services.store }).read(UUID)
     expect(persisted?.diaId).toBe(olderEnrollment.id)
@@ -294,19 +354,19 @@ describe('mobile year selector wiring (#54)', () => {
     )
     mounted.push(tree)
 
-    await press(findButton(tree.container, PREVIOUS))
+    await chooseYear(tree.container, PREVIOUS)
 
     // Selecting a past year must not destroy the other year options in the header.
-    expect(findButton(tree.container, PREVIOUS).getAttribute('aria-selected')).toBe('true')
+    expect(shownYear(tree.container)).toContain(PREVIOUS)
     expect(tree.container.textContent).toContain('Master 1 · Systèmes')
-    expect(tree.container.textContent).toContain(messages.fr.gates.historicalYearShort)
+    expect(tree.container.textContent).not.toContain('Lecture seule')
 
-    await press(findButton(tree.container, OLDER))
-    expect(findButton(tree.container, OLDER).getAttribute('aria-selected')).toBe('true')
+    await chooseYear(tree.container, OLDER)
+    expect(shownYear(tree.container)).toContain(OLDER)
     expect(tree.container.textContent).toContain('Licence 3 · Algorithmique')
 
-    await press(findButton(tree.container, CURRENT))
-    expect(findButton(tree.container, CURRENT).getAttribute('aria-selected')).toBe('true')
+    await chooseYear(tree.container, CURRENT)
+    expect(shownYear(tree.container)).toContain(CURRENT)
     expect(tree.container.textContent).toContain('Master 2 · Informatique')
   })
 
@@ -329,15 +389,17 @@ describe('mobile year selector wiring (#54)', () => {
     const tree = await mountReact(wrap(<HomeScreen />))
     mounted.push(tree)
 
-    await press(findButton(tree.container, PREVIOUS))
+    // The initial Home now reads its timetable. Count from the year change onward.
+    calls.timetable.length = 0
+    await chooseYear(tree.container, PREVIOUS)
 
-    // Opening Timetable after switching years on Home must read the chosen enrolment immediately.
+    // Opening Timetable after switching years on Home must read the chosen enrollment immediately.
     await tree.rerender(wrap(<TimetableScreen client={client} locale="fr" />))
     expect(calls.timetable).toEqual([previousEnrollment.id])
     expect(tree.container.textContent).toContain('Cours 11')
     expect(tree.container.textContent).toContain(PREVIOUS)
 
-    // Opening Notes must also read the chosen enrolment immediately, never the default year first.
+    // Opening Notes must also read the chosen enrollment immediately, never the default year first.
     await tree.rerender(wrap(<NotesScreen client={client} locale="fr" onOpenModule={() => undefined} />))
     expect(calls.examGrades).toEqual([previousEnrollment.id])
     expect(calls.ccGrades).toEqual([previousEnrollment.id])
@@ -363,13 +425,17 @@ describe('mobile year selector wiring (#54)', () => {
     const tree = await mountReact(wrap(<HomeScreen />))
     mounted.push(tree)
 
-    await press(findButton(tree.container, PREVIOUS))
+    calls.periodReports.length = 0
+    await chooseYear(tree.container, PREVIOUS)
 
     await tree.rerender(wrap(<ReleveScreen client={client} locale="fr" />))
     expect(calls.periodReports).toEqual([previousEnrollment.id])
     expect(calls.annualReport).toEqual([previousEnrollment.id])
     expect(tree.container.textContent).toContain('Bilan 11')
     expect(tree.container.textContent).toContain(PREVIOUS)
+    // The past year sits in the picker under the title, with no read-only box or way back.
+    expect(shownYear(tree.container)).toContain(PREVIOUS)
+    expect(tree.container.textContent).not.toMatch(/lecture seule|Revenir à l’année en cours/i)
   })
 
   it('keeps mounted Home and Cards tabs in sync when another screen changes the year', async () => {
@@ -403,20 +469,20 @@ describe('mobile year selector wiring (#54)', () => {
     const enrollments = tree.container.querySelector('[data-testid="stack-enrollments"]')!
 
     // Switching in Home must update the already-mounted Cards tab.
-    await press(findButton(home, PREVIOUS))
+    await chooseYear(home, PREVIOUS)
     expect(cards.textContent).toContain(PREVIOUS)
     expect(cards.textContent).toContain('Systèmes')
 
     // Switching back to current in Enrollments must update both mounted Home and Cards tabs.
-    await press(findButton(enrollments, CURRENT))
-    expect(findButton(home, CURRENT).getAttribute('aria-selected')).toBe('true')
+    await chooseYear(enrollments, CURRENT)
+    expect(shownYear(home)).toContain(CURRENT)
     expect(home.textContent).toContain('Master 2 · Informatique')
     expect(cards.textContent).toContain(CURRENT)
     expect(cards.textContent).toContain('Informatique')
 
-    // Switching back to previous via Home and returning to current via Releve's YearLine
+    // Switching back to previous via Home and returning to current via Releve's year picker
     // must also update both mounted Home and Cards tabs.
-    await press(findButton(home, PREVIOUS))
+    await chooseYear(home, PREVIOUS)
     await tree.rerender(
       <AppServicesContext.Provider value={services}>
         <QueryClientProvider client={services.queryClient}>
@@ -435,8 +501,8 @@ describe('mobile year selector wiring (#54)', () => {
       </AppServicesContext.Provider>,
     )
     const releve = tree.container.querySelector('[data-testid="stack-releve"]')!
-    await press(findButton(releve, messages.fr.gates.historicalYearAction))
-    expect(findButton(home, CURRENT).getAttribute('aria-selected')).toBe('true')
+    await chooseYear(releve, CURRENT)
+    expect(shownYear(home)).toContain(CURRENT)
     expect(home.textContent).toContain('Master 2 · Informatique')
     expect(cards.textContent).toContain(CURRENT)
   })
@@ -500,7 +566,8 @@ describe('mobile year selector wiring (#54)', () => {
     const tree = await mountReact(wrap(<HomeScreen />))
     mounted.push(tree)
 
-    await press(findButton(tree.container, PREVIOUS))
+    calls.timetable.length = 0
+    await chooseYear(tree.container, PREVIOUS)
     expect(tree.container.textContent).toContain('Master 1 · Systèmes')
 
     await tree.rerender(wrap(<TimetableScreen client={client} locale="fr" />))

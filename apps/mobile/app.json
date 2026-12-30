@@ -3,6 +3,7 @@
     "name": "Progres",
     "slug": "progres",
     "version": "0.0.0",
+    "icon": "./assets/sticker-icon.png",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "platforms": ["ios", "android"],
@@ -18,7 +19,11 @@
     ],
     "android": {
       "package": "dz.progres.app",
-      "allowBackup": false
+      "allowBackup": false,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/sticker-adaptive.png",
+        "backgroundColor": "#ecf3f6"
+      }
     },
     "ios": {
       "bundleIdentifier": "dz.progres.app",

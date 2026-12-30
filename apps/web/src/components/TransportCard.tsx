@@ -1,7 +1,7 @@
 import type { Enrollment } from '@progres/client'
-import { type Locale } from '@progres/i18n'
+import { CARD_PRINT, type Locale } from '@progres/i18n'
 import { messages } from '../copy'
-import { CARD_PRINT, CardQr, IdentityRows, PrintCard, type CardIdentity } from './PrintCard'
+import { CardQr, IdentityRows, PrintCard, type CardIdentity } from './PrintCard'
 
 export interface TransportCardProps {
   locale: Locale

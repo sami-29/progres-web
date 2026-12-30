@@ -217,7 +217,7 @@ describe('the app mounts the gate in front of the destinations', () => {
     expect(app).toContain("gate === 'gate' ?")
     expect(app).toContain('<CguScreen')
     // The whole navigator — every tab and every pushed screen — is the gate's other branch.
-    expect(app.indexOf('<CguScreen')).toBeLessThan(app.indexOf('<NavigationContainer>'))
+    expect(app.indexOf('<CguScreen')).toBeLessThan(app.search(/<NavigationContainer\b/))
   })
 
   it('asks again for each new live session', () => {

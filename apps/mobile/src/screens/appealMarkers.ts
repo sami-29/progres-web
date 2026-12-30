@@ -1,7 +1,7 @@
 /**
  * The local "appeal sent" marker (inventory, "Write states"): after a 2xx the action stays
  * disabled until the next grades read supplies `recoursDemande` from MESRS. It is kept per
- * enrolment and module, so two enrolments never share one marker.
+ * enrollment and module, so two enrollments never share one marker.
  */
 const sent = new Set<string>()
 

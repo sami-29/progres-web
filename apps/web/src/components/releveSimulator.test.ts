@@ -1,6 +1,6 @@
 import type { PeriodReport } from '@progres/client'
 import { describe, expect, it } from 'vitest'
-import { simModuleKey, simulateTranscript } from './releveSimulator'
+import { parseScore, simModuleKey, simulateTranscript } from './releveSimulator'
 
 const REPORT: PeriodReport = {
   period: { fr: 'Semestre 3', ar: 'السداسي الثالث' },
@@ -75,5 +75,29 @@ describe('simulateTranscript', () => {
     })
     expect(result.periods[0]!.units[0]!.modules[0]!.score).toBe(20)
     expect(result.periods[0]!.units[0]!.modules[1]!.score).toBe(0)
+  })
+})
+
+describe('parseScore', () => {
+  it('reads a mark written with a decimal comma, a dot or an Arabic comma', () => {
+    expect(parseScore('12,88')).toBe(12.88)
+    expect(parseScore('12.5')).toBe(12.5)
+    expect(parseScore('7٫25')).toBe(7.25)
+    expect(parseScore(' 9 ')).toBe(9)
+    expect(parseScore('12,')).toBe(12)
+  })
+
+  it('reads a mark typed on an Arabic keyboard, in Arabic-Indic or Extended Arabic-Indic digits', () => {
+    expect(parseScore('١٢٫٥')).toBe(12.5)
+    expect(parseScore('٠٧,٢٥')).toBe(7.25)
+    expect(parseScore('۱۵٫۷۵')).toBe(15.75)
+    expect(parseScore('۹')).toBe(9)
+    expect(parseScore('1٢.5')).toBe(12.5)
+  })
+
+  it('returns null for text that is not a mark', () => {
+    for (const raw of ['', ' ', 'abc', '12abc', '1,2,3', '-3', ',']) {
+      expect(parseScore(raw), raw).toBeNull()
+    }
   })
 })

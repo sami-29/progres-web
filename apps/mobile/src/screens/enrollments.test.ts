@@ -66,7 +66,7 @@ const savedCache = () => {
 }
 
 describe('Mes inscriptions', () => {
-  it('lists the current and previous enrolments with their group and section', async () => {
+  it('lists the current and previous enrollments with their group and section', async () => {
     const fake = enrollmentsClient()
 
     const model = await loadEnrollments(deps({ client: fake.client }))
@@ -78,9 +78,10 @@ describe('Mes inscriptions', () => {
     const [newest, oldest] = model.rows
     expect(newest?.yearCode).toBe(CURRENT)
     expect(newest?.field).toBe('Informatique')
-    expect(newest?.groups[0]).toEqual({ name: 'Groupe 12', section: 'Section 12' })
+    // MESRS already wrote the words, so the line never says "Groupe Groupe 12".
+    expect(newest?.groups[0]).toBe('Groupe 12 Section 12')
     expect(oldest?.yearCode).toBe('2025-2026')
-    expect(oldest?.groups[0]).toEqual({ name: 'Groupe 11', section: 'Section 11' })
+    expect(oldest?.groups[0]).toBe('Groupe 11 Section 11')
     expect(model.selected?.diaId).toBe(current.id)
   })
 
@@ -100,7 +101,7 @@ describe('Mes inscriptions', () => {
     expect(model.groupMissing).toBe(messages.fr.enrollments.groupMissing)
   })
 
-  it('says there are no enrolments at all, without offering a retry', async () => {
+  it('says there are no enrollments at all, without offering a retry', async () => {
     const fake = enrollmentsClient({ getEnrollments: async () => [] })
 
     const model = await loadEnrollments(deps({ client: fake.client }))
@@ -142,8 +143,24 @@ describe('Mes inscriptions', () => {
 
     expect(model.dir).toBe('rtl')
     expect(model.title).toBe(messages.ar.enrollments.title)
-    expect(model.groupLabel).toBe(messages.ar.enrollments.group)
-    expect(model.sectionLabel).toBe(messages.ar.enrollments.section)
+  })
+
+  it('says Groupe and Section before a bare name, once', async () => {
+    const fake = enrollmentsClient({
+      getGroups: async (diaId: number) => [group(diaId, '1', 'A'), { ...group(diaId + 100, 'groupe 3', ''), section: null }],
+    })
+
+    const model = await loadEnrollments(deps({ client: fake.client }))
+
+    expect(model.rows[0]?.groups).toEqual(['Groupe 1 Section A', 'groupe 3'])
+  })
+
+  it('words the Arabic labels before a bare name', async () => {
+    const fake = enrollmentsClient({ getGroups: async (diaId: number) => [group(diaId, '2', 'B')] })
+
+    const model = await loadEnrollments(deps({ client: fake.client, locale: 'ar' }))
+
+    expect(model.rows[0]?.groups).toEqual(['الفوج 2 القسم B'])
   })
 })
 
@@ -176,7 +193,7 @@ describe('Mes inscriptions switches the selected year globally', () => {
 })
 
 describe('Mes inscriptions in the Saved copy', () => {
-  it('renders the cached enrolments with zero client calls', async () => {
+  it('renders the cached enrollments with zero client calls', async () => {
     const calls: string[] = []
     const forbidden: EnrollmentsClient = {
       getEnrollments: async () => {
@@ -200,7 +217,7 @@ describe('Mes inscriptions in the Saved copy', () => {
     expect(calls).toEqual([])
     expect(model.state).toBe('saved-copy')
     expect(model.rows.map((row) => row.id)).toEqual([current.id, previous.id])
-    expect(model.rows[0]?.groups[0]?.name).toBe('Groupe 1')
+    expect(model.rows[0]?.groups[0]).toBe('Groupe 1 Section A')
   })
 
   it('offers only the cached years, and no write, when the session has ended', async () => {

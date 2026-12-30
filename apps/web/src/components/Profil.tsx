@@ -16,7 +16,9 @@ import { bootScreen, type Boot } from '../session/boot'
 import { useRefetchPolicy } from '../session/useRefetchPolicy'
 import type { CguClient } from './CguGate'
 import { nameOf } from './studentName'
+import { PickerFrame } from './PickerFrame'
 import { frameFor, SCREEN_CLASS } from './ScreenFrame'
+import { StateView } from './ScreenStates'
 
 /** The state contract's set for Profil (ADR 0006). Saved copy exists on mobile only, and Profil has no gate. */
 export const PROFIL_STATES = ['loading', 'empty', 'error', 'cached', 'ready'] as const
@@ -69,7 +71,7 @@ interface ProfilData {
   readonly twoFactor?: boolean | null
 }
 
-/** Profil, photo and enrolments are Slow (ADR 0004): 24 hours, then Cached with its date. */
+/** Profil, photo and enrollments are Slow (ADR 0004): 24 hours, then Cached with its date. */
 const STALE_TIME = staleTimeFor('slow')
 
 /** At most two initials, so a long name still reads as a monogram. */
@@ -113,7 +115,7 @@ function ProfilBody({
 
   /**
    * One read of the three queries. The identity is the screen: when it fails the screen is Error.
-   * The photo and the enrolment are secondary, so losing either falls back instead of blanking it.
+   * The photo and the enrollment are secondary, so losing either falls back instead of blanking it.
    * The data already on screen is kept, so a failed refetch resolves as Cached, never Error.
    */
   const load = async (): Promise<void> => {
@@ -263,73 +265,86 @@ function ProfilBody({
           <p class="sr-only" role="status">
             {copy.state.loading}
           </p>
-          <div class="screen-loading" data-skeleton="list">
-            <ul class="screen-loading-rows" aria-busy="true">
-              <li data-placeholder="true" />
-              <li data-placeholder="true" />
-            </ul>
-          </div>
+          {/* The finished shape: the name on the field, then the details and the settings. */}
+          <div class="guide-skeleton-field" aria-hidden="true" />
+          <StateView kind="loading" rows={1} />
+          <StateView kind="loading" rows={2} />
         </>
       )}
 
       {cause !== null && (
-        <>
-          <p role="alert">{cause}</p>
-          <button type="button" onClick={() => void load()}>
-            {copy.state.retry}
-          </button>
-        </>
+        <StateView
+          kind="error"
+          message={cause}
+          retryLabel={copy.state.retry}
+          onRetry={() => void load()}
+        />
       )}
 
-      {banner !== null && <p role="status">{banner}</p>}
+      {banner !== null && (
+        <p class="guide-cached" role="status">
+          {banner}
+        </p>
+      )}
 
       {withContent && data !== null && (
-        <section aria-labelledby="profil-identity">
-          <h2 id="profil-identity">{name === null ? self.noName : <bdi>{name}</bdi>}</h2>
+        <section class="profil-identity" aria-labelledby="profil-identity">
+          <div class="profil-who guide-field-content">
+            <h2 class="guide-display" id="profil-identity">
+              {name === null ? self.noName : <bdi>{name}</bdi>}
+            </h2>
 
-          {data.photo === null ? (
-            name !== null && (
-              <span role="img" aria-label={name} data-initials="">
-                {initials(name)}
-              </span>
-            )
-          ) : (
-            <img src={data.photo} alt={name ?? self.title} />
-          )}
+            {data.photo === null ? (
+              name !== null && (
+                <span role="img" aria-label={name} data-initials="">
+                  {initials(name)}
+                </span>
+              )
+            ) : (
+              <img src={data.photo} alt={name ?? self.title} />
+            )}
 
-          {data.photo === null && <p>{self.noPhoto}</p>}
+            {data.photo === null && <p>{self.noPhoto}</p>}
+          </div>
 
-          <dl>
-            <dt>{self.establishment}</dt>
-            <dd>{establishment === null ? self.noEstablishment : <bdi>{establishment}</bdi>}</dd>
+          <dl class="profil-details guide-sheet">
+            <div>
+              <dt>{self.establishment}</dt>
+              <dd>{establishment === null ? self.noEstablishment : <bdi>{establishment}</bdi>}</dd>
+            </div>
           </dl>
         </section>
       )}
 
       {withFrame && (
         <>
-          <p class="profil-twofactor">
-            <a href={twoFactor}>{self.twoFactor}</a>
-            {typeof data?.twoFactor === 'boolean' && (
-              <span data-two-factor={data.twoFactor ? 'on' : 'off'}>
-                {data.twoFactor ? self.twoFactorOn : self.twoFactorOff}
-              </span>
-            )}
-          </p>
+          <div class="profil-settings guide-sheet guide-ruled">
+            <p class="profil-twofactor">
+              <a href={twoFactor}>{self.twoFactor}</a>
+              {typeof data?.twoFactor === 'boolean' && (
+                <span data-two-factor={data.twoFactor ? 'on' : 'off'}>
+                  {data.twoFactor ? self.twoFactorOn : self.twoFactorOff}
+                </span>
+              )}
+            </p>
 
-          <p>
-            <label for="profil-language">{self.language}</label>
-            <select id="profil-language" name="language" value={locale} onChange={changeLanguage}>
-              {LOCALES.map((value) => (
-                <option key={value} value={value}>
-                  {copy.languages[value]}
-                </option>
-              ))}
-            </select>
-          </p>
+            <p class="profil-language">
+              <label for="profil-language">{self.language}</label>
+              <PickerFrame>
+                <select id="profil-language" name="language" value={locale} onChange={changeLanguage}>
+                  {LOCALES.map((value) => (
+                    <option key={value} value={value}>
+                      {copy.languages[value]}
+                    </option>
+                  ))}
+                </select>
+              </PickerFrame>
+            </p>
+          </div>
 
           {confirming ? (
             <section
+              class="profil-sign-out guide-sheet"
               role="alertdialog"
               aria-labelledby="profil-sign-out-question"
               aria-describedby="profil-sign-out-detail"

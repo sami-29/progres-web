@@ -1,7 +1,6 @@
 import { UpstreamError, type Enrollment, type StudentUuid } from '@progres/client'
 import { formatDate, interpolate, messages, pickLocalized, type Locale } from '@progres/i18n'
 import {
-  isHistoricalYear,
   orderEnrollments,
   resolveFreshnessTier,
   resolveScreenState,
@@ -31,7 +30,7 @@ export const SCREEN_STATES = [
 
 export type ScreenKind = (typeof SCREEN_STATES)[number]
 
-/** The enrolment a mobile screen reads: the persisted selection plus the student it belongs to. */
+/** The enrollment a mobile screen reads: the persisted selection plus the student it belongs to. */
 export interface AcademicScope {
   readonly uuid: StudentUuid
   readonly diaId: number
@@ -40,11 +39,11 @@ export interface AcademicScope {
 
 /** A condition MESRS's own data puts on the screen: a reason and, for the first one, the year. */
 export interface FrameGate {
-  readonly reason: 'no-enrolment' | 'transport-not-activated'
+  readonly reason: 'no-enrollment' | 'transport-not-activated'
   readonly year?: string | null
 }
 
-/** One enrolment as the year line shows it: the year, and the student's own filière label. */
+/** One enrollment as the year line shows it: the year, and the student's own filière label. */
 export interface YearEntry {
   readonly diaId: number
   readonly yearCode: string | null
@@ -63,12 +62,9 @@ export interface AcademicFrame {
   /** Current year first, then the past years newest first. */
   readonly entries: readonly YearEntry[]
   readonly selected: YearSelection | null
-  /** The enrolment the screen reads; `null` is the no-enrolment gate. */
+  /** The enrollment the screen reads; `null` is the no-enrollment gate. */
   readonly scope: AcademicScope | null
   readonly gate: FrameGate | null
-  /** A past year cannot change, so its screens say so and offer the current year back. */
-  readonly historical: boolean
-  readonly currentYear: YearEntry | null
 }
 
 /** Upstream labels are data, not copy: show them in the script of the screen, else the other. */
@@ -77,8 +73,8 @@ const fieldLabel = (entry: Enrollment, locale: Locale): string => {
 }
 
 /**
- * The one enrolment every academic screen reads, resolved from the same persisted selection web
- * uses (ADR 0006). A student with no enrolment is gated; nothing is invented for them.
+ * The one enrollment every academic screen reads, resolved from the same persisted selection web
+ * uses (ADR 0006). A student with no enrollment is gated; nothing is invented for them.
  */
 export function academicFrameOf(input: AcademicFrameInput): AcademicFrame {
   const ordered = orderEnrollments(input.enrollments, input.currentYearCode)
@@ -93,16 +89,12 @@ export function academicFrameOf(input: AcademicFrameInput): AcademicFrame {
     currentYearCode: input.currentYearCode,
     stored: input.stored,
   })
-  const currentYear = entries.find((entry) => entry.yearCode === input.currentYearCode) ?? null
-
   if (selected === null) {
     return {
       entries,
       selected: null,
       scope: null,
-      gate: { reason: 'no-enrolment', year: input.currentYearCode },
-      historical: false,
-      currentYear,
+      gate: { reason: 'no-enrollment', year: input.currentYearCode },
     }
   }
 
@@ -111,19 +103,15 @@ export function academicFrameOf(input: AcademicFrameInput): AcademicFrame {
     selected,
     scope: { uuid: input.uuid, diaId: selected.diaId, yearCode: selected.yearCode },
     gate: null,
-    historical: isHistoricalYear(selected.yearCode, input.currentYearCode),
-    currentYear,
   }
 }
 
-/** A student with no enrolment at all: the one state every academic screen must declare. */
-export const noEnrolmentFrame = (year: string | null): AcademicFrame => ({
+/** A student with no enrollment at all: the one state every academic screen must declare. */
+export const noEnrollmentFrame = (year: string | null): AcademicFrame => ({
   entries: [],
   selected: null,
   scope: null,
-  gate: { reason: 'no-enrolment', year },
-  historical: false,
-  currentYear: null,
+  gate: { reason: 'no-enrollment', year },
 })
 
 /** A past year is Settled, so a screen reading it never refetches (ADR 0004). */
@@ -190,7 +178,7 @@ export function combineQueries<T>(
     : { status: 'success', data, dataUpdatedAt: Math.min(...dates) }
 }
 
-/** The frame's own reads (the enrolment, the current year) as the state a screen reports. */
+/** The frame's own reads (the enrollment, the current year) as the state a screen reports. */
 export const frameQuery = (parts: readonly ScreenQueryPart[]): ScreenQueryResult<true> =>
   combineQueries(parts, () => true as const)
 
@@ -216,8 +204,8 @@ export const stateMessage = (
 ): string | null => (kind === 'gated' ? gate : kind === 'empty' ? empty : null)
 
 /**
- * The frame's own reads joined to the screen's. A failed enrolment read is an Error, never the
- * no-enrolment gate: MESRS being unreachable is not the same answer as "you are not enrolled".
+ * The frame's own reads joined to the screen's. A failed enrollment read is an Error, never the
+ * no-enrollment gate: MESRS being unreachable is not the same answer as "you are not enrolled".
  */
 export function withFrame<T>(
   frame: ScreenQueryResult<true>,
@@ -235,11 +223,41 @@ export function withFrame<T>(
     : { status: 'success', data, dataUpdatedAt: Math.min(...dates) }
 }
 
+/** No gate before the year is read: an unanswered list of enrollments is not "no enrollment". */
+export const frameGate = (
+  context: ScreenQueryResult<true>,
+  frame: Pick<AcademicFrame, 'scope' | 'gate'>,
+): FrameGate | null =>
+  context.status === 'pending' && frame.scope === null ? null : (frame.gate ?? null)
+
+/** What a screen already holds for the year it shows, and when MESRS answered it. */
+export interface HeldRead<T> {
+  readonly data: T
+  readonly dataUpdatedAt: number
+}
+
+/**
+ * A payload already held survives a failed refetch, the year's reads included: the screen dates
+ * it instead of dropping it.
+ */
+export function keepHeld<T>(
+  frame: ScreenQueryResult<true>,
+  query: ScreenQueryResult<T>,
+  held: HeldRead<T> | null,
+): { readonly frame: ScreenQueryResult<true>; readonly query: ScreenQueryResult<T> } {
+  const failed = [frame, query].find((part) => part.status === 'error')
+  if (failed === undefined || held === null) return { frame, query }
+  return {
+    frame: { status: 'success', data: true },
+    query: { status: 'error', error: failed.error, ...held },
+  }
+}
+
 /** A screen whose own state is the frame's alone (Situation administrative reads per segment). */
 export const noScreenRead: ScreenQueryResult<true> = { status: 'success', data: true }
 
 export interface ScreenViewInput<T> {
-  /** The enrolment and current-year reads every screen shares. */
+  /** The enrollment and current-year reads every screen shares. */
   readonly frame: ScreenQueryResult<true>
   readonly query: ScreenQueryResult<T>
   readonly session: SessionState
@@ -264,13 +282,13 @@ export interface ScreenView<T> {
 const isMissing = <T,>(data: T): boolean =>
   data === null || data === undefined || (Array.isArray(data) && data.length === 0)
 
-/** The one gate the data itself declares, and the no-enrolment gate the frame declares. */
+/** The one gate the data itself declares, and the no-enrollment gate the frame declares. */
 export function gateText(locale: Locale, gate: FrameGate): string {
   const copy = messages[locale].gates
   if (gate.reason === 'transport-not-activated') return copy.transportNotActivated
   return gate.year === null || gate.year === undefined
-    ? copy.noEnrolmentNoYear
-    : interpolate(copy.noEnrolment, { year: gate.year })
+    ? copy.noEnrollmentNoYear
+    : interpolate(copy.noEnrollment, { year: gate.year })
 }
 
 /**

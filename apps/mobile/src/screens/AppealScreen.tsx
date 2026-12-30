@@ -2,13 +2,17 @@ import type { AppealMotive } from '@progres/client'
 import { DEFAULT_LOCALE, messages } from '@progres/i18n'
 import { resolveFreshnessTier, staleTimeFor } from '@progres/hooks'
 import { useRef, useState } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
-import { Body, Chip, PrimaryButton, Screen, Skeleton, usePalette } from '../components/ui'
+import { Pressable, View } from 'react-native'
+import { GuideFieldScreen, useGuideFrameStyles } from '../components/GuideFrame'
+import { SkeletonBlock } from '../components/notices'
+import { StateLoading } from '../components/ScreenStates'
+import { Text } from '../components/Text'
+import { Chip, PrimaryButton, usePalette } from '../components/ui'
+import { radius, space, themedStyles, type } from '../theme'
 import { appealKey, isAppealSent, markAppealSent } from './appealMarkers'
 import { createAppealWrite, type AppealStage, type AppealWrite } from './appealWrite'
 import { gradeDetailModel, type AppealTarget } from './gradeDetailModel'
-import { useAcademic, useGrades } from './useAcademic'
-import { scopeGate } from './yearScope'
+import { knownScopeGate, useAcademic, useGrades } from './useAcademic'
 import type { AcademicScreenProps } from './TimetableScreen'
 
 export interface AppealScreenProps extends AcademicScreenProps {
@@ -22,6 +26,8 @@ export interface AppealScreenProps extends AcademicScreenProps {
  * (ADR 0005): only the student's own retry sends a second time.
  */
 export function AppealScreen({ client, locale = DEFAULT_LOCALE, moduleId, onBack }: AppealScreenProps) {
+  const guide = useGuideFrameStyles()
+  const styles = useStyles()
   const palette = usePalette()
   const copy = messages[locale]
   const academic = useAcademic(client)
@@ -47,7 +53,7 @@ export function AppealScreen({ client, locale = DEFAULT_LOCALE, moduleId, onBack
         academic.scope.currentYearCode,
       ),
     ),
-    gate: scopeGate(academic.scope),
+    gate: knownScopeGate(academic),
     locale,
     moduleKey: moduleId,
     write: {
@@ -84,36 +90,40 @@ export function AppealScreen({ client, locale = DEFAULT_LOCALE, moduleId, onBack
   }
 
   return (
-    <Screen title={card?.heading ?? model.title} chrome={model} palette={palette} onRetry={grades.refetch}>
-      {model.kind === 'loading' ? <Skeleton rows={3} palette={palette} /> : null}
-
-      <Pressable accessibilityRole="link" onPress={onBack}>
-        <Text style={[styles.back, { color: palette.accent }]}>{copy.gradeDetail.cancel}</Text>
-      </Pressable>
+    <GuideFieldScreen
+      locale={locale}
+      chrome={{ ...model, title: card?.heading ?? model.title }}
+      palette={palette}
+      onRetry={grades.refetch}
+      field={
+        <>
+          <Pressable accessibilityRole="link" onPress={onBack} style={styles.cancel}>
+            <Text style={styles.cancelLabel}>{copy.gradeDetail.cancel}</Text>
+          </Pressable>
+          {model.kind === 'loading' ? <SkeletonBlock height={92} width="80%" /> : null}
+          {model.fiche === null ? null : <Text style={guide.display}>{model.fiche.title}</Text>}
+        </>
+      }
+    >
+      {model.kind === 'loading' ? (
+        <View style={guide.sheet}>
+          <StateLoading locale={locale} rows={3} />
+        </View>
+      ) : null}
 
       {model.fiche === null || card === null ? null : (
-        <>
-          <Text style={[styles.module, { color: palette.text }]}>{model.fiche.title}</Text>
+        <View style={[guide.sheet, styles.card]}>
+          <Text style={guide.sectionTitle}>{card.heading}</Text>
 
-          {card.gateCopy === null ? null : (
-            <Body palette={palette} tone="danger">
-              {card.gateCopy}
-            </Body>
-          )}
+          {card.gateCopy === null ? null : <Text style={styles.body}>{card.gateCopy}</Text>}
 
-          {card.sentText === null ? null : (
-            <Body palette={palette}>{card.sentText}</Body>
-          )}
+          {card.sentText === null ? null : <Text style={styles.strong}>{card.sentText}</Text>}
 
           {card.unconfirmedText === null ? null : (
-            <Body palette={palette} tone="danger">
-              {card.unconfirmedText}
-            </Body>
+            <Text style={styles.unconfirmed}>{card.unconfirmedText}</Text>
           )}
           {card.unconfirmedWarning === null ? null : (
-            <Body palette={palette} tone="warning">
-              {card.unconfirmedWarning}
-            </Body>
+            <Text style={guide.muted}>{card.unconfirmedWarning}</Text>
           )}
 
           {card.kind === 'unconfirmed' ? (
@@ -128,16 +138,23 @@ export function AppealScreen({ client, locale = DEFAULT_LOCALE, moduleId, onBack
           ) : null}
 
           {card.confirmBody === null ? null : (
-            <View style={[styles.card, { borderColor: palette.border }]}>
-              <Body palette={palette}>{card.confirmBody}</Body>
+            <View style={styles.group}>
+              <Text style={styles.body}>{card.confirmBody}</Text>
               <PrimaryButton
                 label={card.confirmAction ?? copy.gradeDetail.confirmAction}
                 palette={palette}
                 disabled={!card.actionEnabled}
                 onPress={() => void confirm()}
               />
-              <Pressable accessibilityRole="button" onPress={() => setConfirming(false)}>
-                <Text style={[styles.back, { color: palette.muted }]}>{card.cancel}</Text>
+              {card.blockedReason === null ? null : (
+                <Text style={guide.muted}>{card.blockedReason}</Text>
+              )}
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setConfirming(false)}
+                style={styles.back}
+              >
+                <Text style={styles.cancelLabel}>{card.cancel}</Text>
               </Pressable>
             </View>
           )}
@@ -146,8 +163,8 @@ export function AppealScreen({ client, locale = DEFAULT_LOCALE, moduleId, onBack
             <>
               {card.targetsVisible ? (
                 <View style={styles.group}>
-                  <Text style={[styles.label, { color: palette.muted }]}>{card.targetLabel}</Text>
-                  <View style={styles.chips}>
+                  <Text style={styles.label}>{card.targetLabel}</Text>
+                  <View style={guide.meta}>
                     {card.targets.map((choice) => (
                       <Chip
                         key={choice.id}
@@ -162,8 +179,8 @@ export function AppealScreen({ client, locale = DEFAULT_LOCALE, moduleId, onBack
               ) : null}
 
               <View style={styles.group}>
-                <Text style={[styles.label, { color: palette.muted }]}>{card.reasonLabel}</Text>
-                <View style={styles.chips}>
+                <Text style={styles.label}>{card.reasonLabel}</Text>
+                <View style={guide.meta}>
                   {card.reasons.map((reason) => (
                     <Chip
                       key={reason.wire}
@@ -183,42 +200,47 @@ export function AppealScreen({ client, locale = DEFAULT_LOCALE, moduleId, onBack
                 onPress={() => setConfirming(true)}
               />
               {card.blockedReason === null ? null : (
-                <Body palette={palette} tone="warning">
-                  {card.blockedReason}
-                </Body>
+                <Text style={guide.muted}>{card.blockedReason}</Text>
               )}
             </>
           ) : null}
-        </>
+        </View>
       )}
-    </Screen>
+    </GuideFieldScreen>
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles((colours) => ({
+  cancel: {
+    alignSelf: 'flex-start',
+    backgroundColor: colours.surface,
+    borderRadius: radius.capsule,
+    justifyContent: 'center',
+    minHeight: space.tap,
+    paddingHorizontal: space.md,
+  },
   back: {
-    fontSize: 15,
-    fontWeight: '600',
+    alignItems: 'center',
+    backgroundColor: colours.ground,
+    borderRadius: radius.capsule,
+    justifyContent: 'center',
+    minHeight: space.tap,
   },
-  module: {
-    fontSize: 20,
-    fontWeight: '700',
-  },
-  card: {
-    borderRadius: 14,
+  cancelLabel: { ...type.control, color: colours.ink },
+  card: { gap: space.sm, padding: space.md },
+  group: { gap: space.xs },
+  label: { ...type.label, color: colours.ink },
+  body: { ...type.body, color: colours.ink },
+  strong: { ...type.body, color: colours.ink, fontWeight: '800' },
+  unconfirmed: {
+    ...type.body,
+    backgroundColor: colours.error,
+    borderColor: colours['error-rule'],
+    borderRadius: radius.notice,
     borderWidth: 1,
-    gap: 10,
-    padding: 16,
+    color: colours['error-ink'],
+    fontWeight: '700',
+    overflow: 'hidden',
+    padding: space.sm,
   },
-  group: {
-    gap: 8,
-  },
-  label: {
-    fontSize: 13,
-  },
-  chips: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-})
+}))

@@ -2,9 +2,8 @@ import type { Enrollment } from '@progres/client'
 import {
   buildCardQrPayloads,
   createQueryClient,
+  cacheOwner,
   createStudentKeys,
-  isNoStudentKey,
-  QUERY_KEY_PREFIX,
   type CardQrPayloads,
   type StudentKeys,
 } from '@progres/hooks'
@@ -13,7 +12,7 @@ import { formatDate, interpolate, messages, type Locale } from '@progres/i18n'
 /** The QueryClient the shared factory builds; mobile never reaches into TanStack directly. */
 type ProgresQueryClient = ReturnType<typeof createQueryClient>
 
-/** The Cartes data path in a Saved copy: the cached enrolment plus the three payloads. */
+/** The Cartes data path in a Saved copy: the cached enrollment plus the three payloads. */
 export interface SavedCards extends CardQrPayloads {
   readonly enrollment: Enrollment | null
 }
@@ -26,18 +25,8 @@ export interface SavedCards extends CardQrPayloads {
  * null, so a stale or caller-supplied uuid can never select another student's entries.
  */
 export function cachedStudent(queryClient: ProgresQueryClient): string | null {
-  let student: string | null = null
-  for (const query of queryClient.getQueryCache().getAll()) {
-    const key: unknown = query.queryKey
-    if (!Array.isArray(key) || key[0] !== QUERY_KEY_PREFIX || typeof key[1] !== 'string') {
-      return null
-    }
-    // A disabled placeholder key names no student; it is not evidence of a mixed cache.
-    if (isNoStudentKey(key)) continue
-    if (student === null) student = key[1]
-    else if (student !== key[1]) return null
-  }
-  return student
+  const owner = cacheOwner(queryClient)
+  return owner.kind === 'student' ? owner.uuid : null
 }
 
 /** The keys of the cache's one student, or null when the cache is unattributable. */
@@ -73,7 +62,7 @@ const hasRecord = (value: unknown): boolean =>
 
 /**
  * Reads Cartes from the hydrated cache only: no client, no fetch. The QR payloads come from the
- * saved enrolment's uuid, and a missing accommodation record yields no invented code (ADR 0004).
+ * saved enrollment's uuid, and a missing accommodation record yields no invented code (ADR 0004).
  */
 export function readSavedCards(queryClient: ProgresQueryClient, diaId?: number): SavedCards {
   const keys = cachedStudentKeys(queryClient)

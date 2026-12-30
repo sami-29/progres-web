@@ -11,7 +11,7 @@ import {
   type SessionIdentity,
   type StudentUuid,
 } from '@progres/client'
-import { formatDate, formatLongDate, formatScore, interpolate, pickLocalized, type Locale } from '@progres/i18n'
+import { appealWindowText, formatDate, formatScore, interpolate, pickLocalized, type Locale } from '@progres/i18n'
 import { messages } from '../copy'
 import { isDemoMode } from '../session/demoFlag'
 import { browserKeyValueStore } from '@progres/hooks/persistence'
@@ -41,14 +41,15 @@ import { frameFor, SCREEN_CLASS } from './ScreenFrame'
 import { Mark } from './Grade'
 import { keepData } from './queryState'
 import { moduleSubject } from './moduleColour'
-import { findModuleGrades, joinModuleGrades } from './moduleGrades'
+import { ModuleDot } from './ModuleDot'
+import { findModuleGrades, joinModuleGrades } from '@progres/hooks/moduleGrades'
 import { DataRegion } from './DataRegion'
 import { StateView } from './ScreenStates'
 import { YearBar, type YearBarEnrollment } from './YearBar'
 
 /**
  * The state contract's set for Grade detail (ADR 0006, inventory): the gates are the appeal
- * gates, the year bar's historical read-only gate and the no-enrolment gate. Saved copy exists
+ * gates, the year bar's historical read-only gate and the no-enrollment gate. Saved copy exists
  * on mobile only.
  */
 export const GRADE_DETAIL_STATES = [
@@ -110,7 +111,7 @@ export interface GradeDetailProps {
   backHref?: string
 }
 
-/** One enrolment's year, and the grades of the enrolment the student is reading. */
+/** One enrollment's year, and the grades of the enrollment the student is reading. */
 interface GradeDetailData {
   readonly enrollments: readonly Enrollment[]
   readonly currentYearCode: string | null
@@ -199,9 +200,10 @@ const appealOf = (rows: ModuleRows, now: number): AppealView => {
 }
 
 /**
- * Grade detail: one module's exam note, continuous-assessment note, coefficient and period on
- * one fiche, then the shared appeal card. The screen reads the notes queries itself, so a cold
- * deep link refetches the module instead of depending on the list it came from.
+ * Grade detail: one module's name and its exam and continuous-assessment marks on the field, with
+ * their period and coefficient, then the shared appeal card on a sheet. The screen reads the notes
+ * queries itself, so a cold deep link refetches the module instead of depending on the list it came
+ * from.
  */
 export function GradeDetail(props: GradeDetailProps) {
   const frame = frameFor('gradeDetail', 'detail', messages[props.locale].gradeDetail.title)
@@ -234,12 +236,12 @@ function GradeDetailBody(props: GradeDetailProps & { readonly boot: Boot<GradeDe
   const [target, setTarget] = useState<AppealTarget>('exam')
   const [confirming, setConfirming] = useState(false)
   const [stage, setStage] = useState<WriteStage>('idle')
-  /** The local "appeal sent" marker, kept per enrolment and module until the flag arrives. */
+  /** The local "appeal sent" marker, kept per enrollment and module until the flag arrives. */
   const [sentKeys, setSentKeys] = useState<readonly string[]>([])
   /** Guards the write against a second submit in the same tick; the state alone is too late. */
   const sending = useRef(false)
 
-  /** One enrolment's whole read: its level's periods, then both grade segments. */
+  /** One enrollment's whole read: its level's periods, then both grade segments. */
   const readGrades = async (
     enrollments: readonly Enrollment[],
     currentYearCode: string | null,
@@ -276,7 +278,7 @@ function GradeDetailBody(props: GradeDetailProps & { readonly boot: Boot<GradeDe
       setUuid(identity.uuid)
       setSelected(selection)
       if (selection === null) {
-        // The year bar answers with its no-enrolment gate; there is nothing else to read.
+        // The year bar answers with its no-enrollment gate; there is nothing else to read.
         setQuery({
           status: 'success',
           data: { enrollments: [], currentYearCode, periods: [], exam: [], cc: [] },
@@ -324,7 +326,7 @@ function GradeDetailBody(props: GradeDetailProps & { readonly boot: Boot<GradeDe
     raw === null
       ? null
       : raw.enrollments.length === 0
-        ? { reason: 'no-enrolment' }
+        ? { reason: 'no-enrollment' }
         : selected !== null && isHistoricalYear(selected.yearCode, raw.currentYearCode)
           ? { reason: 'historical-year' }
           : null
@@ -382,7 +384,7 @@ function GradeDetailBody(props: GradeDetailProps & { readonly boot: Boot<GradeDe
       grades.map((grade, position) => (
         <Fragment key={position}>
           {position > 0 && ' '}
-          <Mark locale={props.locale} grade={grade} />
+          <Mark locale={props.locale} grade={grade} worded />
         </Fragment>
       ))
     )
@@ -467,23 +469,7 @@ function GradeDetailBody(props: GradeDetailProps & { readonly boot: Boot<GradeDe
     }
   }
 
-  const windowText = (window: AppealWindow | null): string | null => {
-    if (window === null) return null
-    // A deadline is a date a student reads and acts on: written out, never the wire's ISO string.
-    const when = (raw: string | null): string => {
-      if (raw === null) return ''
-      const at = Date.parse(raw)
-      return Number.isFinite(at) ? formatLongDate(props.locale, at, 'Africa/Algiers') : raw
-    }
-    if (window.opens !== null && window.closes !== null) {
-      return interpolate(self.window, { from: when(window.opens), to: when(window.closes) })
-    }
-    if (window.closes !== null) {
-      return interpolate(self.windowUntil, { to: when(window.closes) })
-    }
-    return interpolate(self.windowFrom, { from: when(window.opens) })
-  }
-  const appealWindow = appeal === null ? null : windowText(appeal.window)
+  const appealWindow = appeal === null ? null : appealWindowText(appeal.window, props.locale, self)
 
   const reasons = [
     { wire: APPEAL_WIRE_MOTIVES[0], label: self.reasons.missingExam },
@@ -507,8 +493,8 @@ function GradeDetailBody(props: GradeDetailProps & { readonly boot: Boot<GradeDe
     >
       <h1>{self.title}</h1>
 
-      {context.current !== null && uuid !== null && state !== 'error' && (
-        <>
+      {context.current !== null && uuid !== null && state !== 'error' ? (
+        <div class="grade-toolbar">
           <YearBar
             locale={props.locale}
             uuid={uuid}
@@ -519,18 +505,32 @@ function GradeDetailBody(props: GradeDetailProps & { readonly boot: Boot<GradeDe
             enrollmentsHref={href(props.locale, 'enrollments')}
           />
 
-          <a class="grade-back" href={backHref}>
+          <a class="grade-back guide-capsule" data-tone="neutral" href={backHref}>
             <span aria-hidden="true">←</span> {self.back}
           </a>
-        </>
-      )}
+        </div>
+      ) : resolved.kind === 'loading' ? (
+        <div class="grade-toolbar" aria-hidden="true">
+          <span class="screen-skeleton-bar" />
+          <span class="screen-skeleton-bar" />
+        </div>
+      ) : null}
 
-      {banner !== null && <p role="status">{banner}</p>}
+      {banner !== null && (
+        <p class="guide-cached" role="status">
+          {banner}
+        </p>
+      )}
 
       <DataRegion
         locale={props.locale}
         busy={resolved.kind === 'loading'}
-        placeholder={<StateView kind="loading" skeleton="detail" />}
+        placeholder={
+          <>
+            <div class="guide-skeleton-field" aria-hidden="true" />
+            <StateView kind="loading" skeleton="detail" />
+          </>
+        }
       >
         {cause !== null && (
           <StateView
@@ -547,9 +547,12 @@ function GradeDetailBody(props: GradeDetailProps & { readonly boot: Boot<GradeDe
               <StateView kind="empty" message={self.empty} />
             ) : (
               <>
-                <article class="grade-fiche" data-module={moduleId}>
+                <article class="grade-fiche guide-field-content" data-module={moduleId}>
                   {/* The heading first and the code under it as a meta line, never an eyebrow. */}
-                  <h2 class="grade-title">{moduleName}</h2>
+                  <h2 class="grade-title guide-display">
+                    <ModuleDot module={rows.module} />
+                    {moduleName}
+                  </h2>
                   <p class="grade-code">
                     <span>{self.code}</span>{' '}
                     {moduleCode !== null && (
@@ -568,18 +571,22 @@ function GradeDetailBody(props: GradeDetailProps & { readonly boot: Boot<GradeDe
 
                   <div class="grade-scores">
                     <div class="grade-score">
-                      <p class="grade-score-label">{self.exam}</p>
+                      <p class="grade-score-label">
+                        {self.exam}{' '}
+                        <span class="grade-out-of" dir="ltr">{self.outOf}</span>
+                      </p>
                       <p class="grade-score-value" dir="ltr" data-exam-score>
                         {scoreText(rows.exam)}
                       </p>
-                      <p class="grade-out-of" dir="ltr">{self.outOf}</p>
                     </div>
                     <div class="grade-score">
-                      <p class="grade-score-label">{self.controleContinu}</p>
+                      <p class="grade-score-label">
+                        {self.controleContinu}{' '}
+                        <span class="grade-out-of" dir="ltr">{self.outOf}</span>
+                      </p>
                       <p class="grade-score-value" dir="ltr" data-cc-score>
                         {scoreText(rows.cc)}
                       </p>
-                      <p class="grade-out-of" dir="ltr">{self.outOf}</p>
                     </div>
                   </div>
 
@@ -592,7 +599,7 @@ function GradeDetailBody(props: GradeDetailProps & { readonly boot: Boot<GradeDe
                 </article>
 
                 {appeal !== null && (
-                  <section class={`grade-appeal grade-appeal--${cardKind}`} data-appeal={cardKind}>
+                  <section class="grade-appeal guide-sheet" data-appeal={cardKind}>
                     <h2>{self.appealTitle}</h2>
 
                     {appeal.kind !== 'allowed' ? (
@@ -661,7 +668,7 @@ function GradeDetailBody(props: GradeDetailProps & { readonly boot: Boot<GradeDe
                         ) : (
                           <>
                             {bothRows && (
-                              <fieldset class="grade-appeal-targets">
+                              <fieldset>
                                 <legend>{write.targetLabel}</legend>
                                 <label>
                                   <input

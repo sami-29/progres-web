@@ -4,6 +4,23 @@ import type { PeriodReport, ReportModule, ReportUnit } from '@progres/client'
 export const simModuleKey = (periodIndex: number, unitIndex: number, moduleIndex: number): string =>
   `${periodIndex}:${unitIndex}:${moduleIndex}`
 
+/** Arabic-Indic (U+0660) and Extended Arabic-Indic (U+06F0) digits as their Latin values. */
+const latinDigits = (text: string): string =>
+  text.replace(/[\u0660-\u0669\u06F0-\u06F9]/gu, (digit) =>
+    String((digit.codePointAt(0) ?? 0) & 0xf),
+  )
+
+/**
+ * Reads a mark as a student types it: Latin, Arabic-Indic or Extended Arabic-Indic digits, a
+ * decimal comma (French, Arabic) or a dot, "12," while the decimals are still to come. Anything
+ * else is not a mark and reads as `null`.
+ */
+export const parseScore = (raw: string): number | null => {
+  const text = latinDigits(raw.trim()).replace(/[,\u066B]/, '.')
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(text)) return null
+  return Number.parseFloat(text)
+}
+
 /** Clamps a simulated score to the Algerian 0–20 grading scale. */
 export const clampScore = (value: number): number =>
   Number.isFinite(value) ? Math.max(0, Math.min(20, value)) : 0

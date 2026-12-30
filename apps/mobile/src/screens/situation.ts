@@ -3,7 +3,7 @@ import { messages, type Locale } from '@progres/i18n'
 import type { FreshnessTier, ProgresQuerySpec, QueryKey, StudentKeys } from '@progres/hooks'
 import { SCREEN_STATES, type AcademicScope, type ScreenKind } from './academic'
 
-/** Four lazily-read segments: the contract's set plus the enrolment gate. */
+/** The screen's states: the contract's set plus the enrollment gate. */
 export const SITUATION_STATES: readonly ScreenKind[] = SCREEN_STATES
 
 /** Absences, exclusions, leave and debts are Slow: they move by administrative action. */
@@ -38,7 +38,8 @@ export interface SituationText {
   readonly title: string
   readonly empty: string
   readonly unknown: string
-  readonly segments: Readonly<Record<SituationSegment, { readonly label: string; readonly empty: string }>>
+  readonly onRecord: string
+  readonly segments: Readonly<Record<SituationSegment, string>>
 }
 
 export const situationText = (locale: Locale): SituationText => {
@@ -47,13 +48,41 @@ export const situationText = (locale: Locale): SituationText => {
     title: copy.title,
     empty: copy.empty,
     unknown: copy.unknown,
+    onRecord: copy.onRecord,
     segments: {
-      attendance: { label: copy.attendance, empty: copy.attendanceEmpty },
-      exclusions: { label: copy.exclusions, empty: copy.exclusionsEmpty },
-      leave: { label: copy.leave, empty: copy.leaveEmpty },
-      debts: { label: copy.debts, empty: copy.debtsEmpty },
+      attendance: copy.attendance,
+      exclusions: copy.exclusions,
+      leave: copy.leave,
+      debts: copy.debts,
     },
   }
+}
+
+export interface SituationView {
+  /** "Something on record" once one section holds entries, "nothing on record" once all four
+   * answered empty, and `null` while that is not known yet. */
+  readonly standing: string | null
+  /** Only the sections worth opening: those holding entries, and those whose read failed so the
+   * student can reach its retry. An empty section is never listed on its own. */
+  readonly sections: readonly SituationSegment[]
+}
+
+/** What the four reads prove, given their states in {@link SITUATION_SEGMENTS} order. */
+export function situationView(locale: Locale, states: readonly SegmentState[]): SituationView {
+  const copy = situationText(locale)
+  const results = states.map((state) => (state.status === 'ready' ? state.result : null))
+  const standing = results.includes('unavailable')
+    ? copy.onRecord
+    : results.every((result) => result === 'empty')
+      ? copy.empty
+      : null
+  const sections = SITUATION_SEGMENTS.filter((_, index) => {
+    const state = states[index]
+    return (
+      state?.status === 'error' || (state?.status === 'ready' && state.result === 'unavailable')
+    )
+  })
+  return { standing, sections }
 }
 
 export interface SegmentView {
@@ -70,7 +99,7 @@ export function segmentView(
   state: SegmentState,
 ): SegmentView {
   const copy = situationText(locale)
-  const label = copy.segments[segment].label
+  const label = copy.segments[segment]
 
   if (state.status === 'idle') return { label, message: null, retry: false }
   if (state.status === 'loading') {
@@ -81,7 +110,7 @@ export function segmentView(
   }
   return {
     label,
-    message: state.result === 'empty' ? copy.segments[segment].empty : copy.unknown,
+    message: state.result === 'empty' ? null : copy.unknown,
     retry: false,
   }
 }
@@ -138,7 +167,9 @@ export interface SituationController {
   /** The segment whose panel is open, or `null`. */
   open(): SituationSegment | null
   state(segment: SituationSegment): SegmentState
-  /** Opening reads once; closing and reopening never repeats the read. */
+  /** Reads every segment not read yet, once: the screen calls it on entry. */
+  start(): void
+  /** Opens or closes a section's detail; it never reads. */
   toggle(segment: SituationSegment): void
   /** A failed segment is read again only when the student asks. */
   retry(segment: SituationSegment): void
@@ -151,9 +182,9 @@ const hasRows = (value: unknown): boolean =>
   value !== null && value !== undefined && (!Array.isArray(value) || value.length > 0)
 
 /**
- * The lazy segment machine of inventory 12, kept out of React so "queried only when opened" is
- * a property a test can watch. Nothing is read on construction, a read happens once per segment,
- * and a Saved copy reads the cache and never MESRS.
+ * The segment machine of inventory 12, kept out of React so "read once on entry" is a property a
+ * test can watch. Nothing is read on construction, `start` reads each segment once, and a Saved
+ * copy reads the cache and never MESRS.
  */
 export function createSituationController(
   options: SituationControllerOptions,
@@ -196,15 +227,14 @@ export function createSituationController(
   return {
     open: () => open,
     state: (segment) => states.get(segment) ?? { status: 'idle' },
-    toggle: (segment) => {
-      if (open === segment) {
-        open = null
-        notify()
-        return
+    start: () => {
+      for (const segment of SITUATION_SEGMENTS) {
+        if (states.get(segment)?.status === 'idle') load(segment)
       }
-      open = segment
+    },
+    toggle: (segment) => {
+      open = open === segment ? null : segment
       notify()
-      if ((states.get(segment) ?? { status: 'idle' }).status === 'idle') load(segment)
     },
     retry: (segment) => {
       if (states.get(segment)?.status === 'error') load(segment)

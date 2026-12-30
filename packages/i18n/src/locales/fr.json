@@ -32,7 +32,7 @@
     "remember": "Rester connecté sur cet appareil",
     "consent": "Envoyer mes identifiants à progres.mesrs.dz pour charger mon dossier étudiant.",
     "consentRequired": "Cochez cette case pour charger votre dossier.",
-    "privacyNotice": "Site indépendant créé par Sami Bentaleb, non affilié au MESRS. Vos identifiants vont uniquement vers progres.mesrs.dz pour afficher vos données. Seul votre navigateur garde le mot de passe, si vous restez connecté. Vos droits d’accès, de rectification et d’effacement s’appliquent.",
+    "privacyNotice": "Site indépendant créé par Sami Bentaleb, non affilié au MESRS. Pour atteindre progres.mesrs.dz, vos identifiants passent par Cloudflare et par le serveur de ce site, qui ne les enregistre pas. Seul votre navigateur garde le mot de passe, si vous restez connecté. Vos droits d’accès, de rectification et d’effacement s’appliquent.",
     "or": "ou",
     "code": "Code à six chiffres",
     "codeHint": "Saisissez le code de votre application d’authentification.",
@@ -43,8 +43,11 @@
     "tooManyAttempts": "Trop de tentatives. Patientez quelques minutes avant de réessayer.",
     "upstreamError": "La connexion a échoué. Réessayez.",
     "offline": "Vous êtes hors ligne. Vérifiez votre connexion, puis réessayez.",
-    "demo": "Essayer la démo (sans connexion)",
-    "enteringDemo": "Ouverture de la démo…"
+    "demo": "Essayer la démo",
+    "demoTitle": "Voir l’app avant de vous connecter",
+    "demoBody": "Parcourez les cours, les notes et les cartes d’une étudiante fictive.",
+    "enteringDemo": "Ouverture de la démo…",
+    "source": "Lire le code source"
   },
   "demo": {
     "banner": "Mode démo (données fictives)",
@@ -80,13 +83,10 @@
     "empty": "Aucune inscription à afficher"
   },
   "gates": {
-    "noEnrolment": "Aucune inscription pour {{year}}.",
-    "noEnrolmentNoYear": "Aucune inscription pour cette année universitaire.",
-    "noEnrolmentAction": "Choisir une inscription",
-    "historicalYear": "Année {{year}} — lecture seule",
-    "historicalYearAction": "Revenir à l’année en cours",
-    "transportNotActivated": "Le transport n’est pas activé pour cette inscription.",
-    "historicalYearShort": "Lecture seule"
+    "noEnrollment": "Aucune inscription pour {{year}}.",
+    "noEnrollmentNoYear": "Aucune inscription pour cette année universitaire.",
+    "noEnrollmentAction": "Choisir une inscription",
+    "transportNotActivated": "Le transport n’est pas activé pour cette inscription."
   },
   "banner": {
     "offline": "Hors ligne — données du {{date}}",
@@ -123,7 +123,6 @@
   },
   "timetable": {
     "title": "Emploi du temps",
-    "viewGrid": "Grille",
     "viewList": "Liste",
     "viewDay": "Par jour",
     "exportIcs": "Exporter (.ics)",
@@ -135,10 +134,12 @@
     "offlineDetail": "Vous êtes hors ligne. Vérifiez votre connexion, puis réessayez.",
     "cachedStale": "Données du {{date}}",
     "noSession": "Aucun cours",
+    "weekFinished": "Plus de cours cette semaine",
     "dayUnknown": "Jour non précisé"
   },
   "examSchedule": {
     "title": "Examens",
+    "noUpcoming": "Aucun examen à venir",
     "empty": "Aucun examen publié pour cette inscription.",
     "errorDetail": "Impossible de charger vos examens.",
     "offlineDetail": "Vous êtes hors ligne. Vérifiez votre connexion, puis réessayez.",
@@ -149,7 +150,6 @@
   },
   "notes": {
     "title": "Notes",
-    "examens": "Examens",
     "controleContinu": "Contrôle continu",
     "period": "Période",
     "empty": "Aucune note n’est encore publiée.",
@@ -166,7 +166,7 @@
   },
   "accueil": {
     "greeting": "Bonjour",
-    "enrolment": {
+    "enrollment": {
       "label": "Inscription en cours",
       "empty": "Aucune inscription pour cette année universitaire.",
       "choose": "Choisir une inscription"
@@ -180,13 +180,6 @@
     },
     "card": {
       "label": "Carte étudiant",
-      "lastName": "Nom",
-      "firstName": "Prénom",
-      "birth": "Date et lieu de naissance",
-      "domain": "Domaine",
-      "field": "Filière",
-      "matricule": "Matricule",
-      "noPhoto": "Aucune photo enregistrée.",
       "photoAlt": "Photo de {{name}}",
       "noQr": "QR non disponible.",
       "qrAlt": "Code QR de l’inscription"
@@ -200,22 +193,14 @@
       "today": "Cours du jour",
       "nextExam": "Prochain examen",
       "startsIn": "Dans",
-      "day": "jour",
-      "days": "jours",
+      "remaining": "Reste",
+      "average": "Moyenne",
+      "days_one": "jour",
+      "days_many": "jours",
+      "days_other": "jours",
       "hours": "h",
       "minutes": "min",
       "room": "Salle"
-    },
-    "items": {
-      "timetable": "Emploi du temps",
-      "examSchedule": "Examens",
-      "notes": "Notes",
-      "transcript": "Relevé de notes",
-      "situation": "Situation administrative",
-      "discharge": "Quitus",
-      "enrollments": "Mes inscriptions",
-      "transport": "Transport",
-      "accommodation": "Hébergement"
     }
   },
   "releve": {
@@ -244,11 +229,8 @@
     "exclusions": "Exclusions",
     "leave": "Congé académique",
     "debts": "Dettes",
-    "attendanceEmpty": "Aucune absence enregistrée.",
-    "exclusionsEmpty": "Aucune exclusion enregistrée.",
-    "leaveEmpty": "Aucun congé académique enregistré.",
-    "debtsEmpty": "Aucune dette enregistrée.",
     "unknown": "Le détail de cette rubrique n’est pas disponible.",
+    "onRecord": "Des éléments à signaler",
     "empty": "Rien à signaler : aucune absence, exclusion, congé ni dette n’est enregistré."
   },
   "transport": {
@@ -276,7 +258,8 @@
     "residence": "Résidence",
     "pavilion": "Pavillon",
     "notProvided": "Non renseigné",
-    "empty": "Aucun hébergement enregistré."
+    "empty": "Aucun hébergement enregistré.",
+    "onRecord": "Hébergement enregistré"
   },
   "discharge": {
     "title": "Quitus",
@@ -300,7 +283,6 @@
   },
   "cartes": {
     "title": "Cartes",
-    "scan": "Présentez ce code à l’entrée.",
     "codeUnavailable": "Code indisponible.",
     "notCached": "Vos codes ne sont pas encore enregistrés sur cet appareil.",
     "openHome": "Ouvrir l’accueil",

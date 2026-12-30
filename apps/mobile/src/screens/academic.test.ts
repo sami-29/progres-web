@@ -59,7 +59,6 @@ describe('mobile screen states', () => {
     expect(frame.scope).toEqual({ uuid: UUID, diaId: 12, yearCode: CURRENT })
     expect(frame.entries.map((entry) => entry.diaId)).toEqual([12, 11])
     expect(frame.gate).toBeNull()
-    expect(frame.historical).toBe(false)
   })
 
   it('shows the filière MESRS publishes in the language of the screen', () => {
@@ -77,7 +76,7 @@ describe('mobile screen states', () => {
     expect(frame('en').entries[0]?.label).toBe('Informatique')
   })
 
-  it('reads a chosen past year as historical and keeps the current year reachable', () => {
+  it('reads a chosen past year as the scope of every academic read', () => {
     const frame = academicFrameOf({
       uuid: UUID,
       enrollments: [previous, current],
@@ -87,14 +86,10 @@ describe('mobile screen states', () => {
     })
 
     expect(frame.scope).toEqual({ uuid: UUID, diaId: 11, yearCode: PREVIOUS })
-    expect(frame.historical).toBe(true)
-    expect(frame.currentYear?.diaId).toBe(12)
-    expect(interpolate(messages.fr.gates.historicalYear, { year: PREVIOUS })).toBe(
-      'Année 2025-2026 — lecture seule',
-    )
+    expect(frame.entries.map((entry) => entry.diaId)).toEqual([12, 11])
   })
 
-  it('gates a student with no enrolment and names the year MESRS is in', () => {
+  it('gates a student with no enrollment and names the year MESRS is in', () => {
     const gated = academicFrameOf({
       uuid: UUID,
       enrollments: [],
@@ -105,13 +100,13 @@ describe('mobile screen states', () => {
 
     expect(gated.scope).toBeNull()
     expect(gated.entries).toEqual([])
-    expect(gated.gate?.reason).toBe('no-enrolment')
+    expect(gated.gate?.reason).toBe('no-enrollment')
     expect(gateText('fr', gated.gate!)).toBe('Aucune inscription pour 2026-2027.')
     expect(gateText('ar', gated.gate!)).toBe('لا يوجد تسجيل للسنة 2026-2027.')
     expect(gateText('en', gated.gate!)).toBe('No enrolment for 2026-2027.')
   })
 
-  it('words the no-enrolment gate without a year when the current year is unknown', () => {
+  it('words the no-enrollment gate without a year when the current year is unknown', () => {
     const frame = academicFrameOf({
       uuid: UUID,
       enrollments: [],
@@ -120,8 +115,8 @@ describe('mobile screen states', () => {
       locale: 'fr',
     })
 
-    expect(gateText('fr', frame.gate!)).toBe(messages.fr.gates.noEnrolmentNoYear)
-    expect(gateText('en', frame.gate!)).toBe(messages.en.gates.noEnrolmentNoYear)
+    expect(gateText('fr', frame.gate!)).toBe(messages.fr.gates.noEnrollmentNoYear)
+    expect(gateText('en', frame.gate!)).toBe(messages.en.gates.noEnrollmentNoYear)
   })
 
   it('never refetches a past year and keeps the live cadence for the current one', () => {
@@ -295,18 +290,18 @@ describe('the state a mobile screen renders', () => {
     )
   })
 
-  it('is an Error, not the no-enrolment gate, when the enrolment read itself failed', () => {
+  it('is an Error, not the no-enrollment gate, when the enrollment read itself failed', () => {
     const failed: ScreenQueryResult<true> = { status: 'error', error: new UpstreamError(500) }
     const shown = view<string[]>({
       frame: failed,
-      gate: { reason: 'no-enrolment', year: CURRENT },
+      gate: { reason: 'no-enrollment', year: CURRENT },
     })
 
     expect(shown.kind).toBe('error')
     expect(shown.gate).toBeNull()
   })
 
-  it('stays loading while the enrolment read is still in flight', () => {
+  it('stays loading while the enrollment read is still in flight', () => {
     const shown = view<string[]>({
       frame: { status: 'pending' },
       query: result<string[]>({ status: 'pending', data: undefined }),
@@ -315,7 +310,7 @@ describe('the state a mobile screen renders', () => {
     expect(shown.kind).toBe('loading')
   })
 
-  it('dates the screen by the older of its own read and the enrolment read', () => {
+  it('dates the screen by the older of its own read and the enrollment read', () => {
     const shown = view<string[]>({
       frame: { status: 'success', data: true, dataUpdatedAt: YESTERDAY },
     })

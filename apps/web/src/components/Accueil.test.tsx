@@ -1,16 +1,19 @@
 /** @vitest-environment happy-dom */
+import { latestAverage } from '@progres/hooks/grades'
 import {
   UpstreamError,
   asAcademicYearId,
   asEnrollmentId,
   asEnrollmentUuid,
   asLevelId,
+  asModuleId,
   asOfferId,
   asStudentUuid,
   type AcademicYear,
   type Announcement,
   type Enrollment,
   type ExamScheduleEntry,
+  type PeriodReport,
   type TimetableSession,
   type SessionIdentity,
   type Student,
@@ -21,14 +24,21 @@ import {
   type YearSelectionStore,
 } from '@progres/hooks'
 import { LOCALES, formatDate, interpolate, messages } from '@progres/i18n'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SCREEN_SLUGS, href } from '../routes'
 import { createWebQueryCache, type WebQueryCache } from '../session/queryCache'
-import { Accueil, ACCUEIL_STATES, type AccueilClient, type AccueilProps } from './Accueil'
+import {
+  Accueil,
+  ACCUEIL_STATES,
+  FIELD_SETTLE_MS,
+  type AccueilClient,
+  type AccueilProps,
+} from './Accueil'
 import { ExamSchedule, type ExamScheduleClient } from './ExamSchedule'
 import { moduleColour } from './moduleColour'
 import { moduleMarks, rowNaming } from './moduleMark.fixtures'
+import { Notes } from './Notes'
 import { Timetable, type TimetableClient } from './Timetable'
 
 const UUID = asStudentUuid('3f0c8f0e-9b2a-4c1d-8f7e-2b6a5d4c3b1a')
@@ -59,7 +69,7 @@ const student: Student = {
 
 const enrollment = (id: number, yearCode: string, field = 'Informatique'): Enrollment => ({
   id: asEnrollmentId(id),
-  uuid: asEnrollmentUuid(`enrolment-${id}`),
+  uuid: asEnrollmentUuid(`enrollment-${id}`),
   yearCode,
   level: { fr: 'Licence 3', ar: 'ليسانس 3' },
   offer: { id: asOfferId(id), levelId: asLevelId(3) },
@@ -98,6 +108,7 @@ const fakeClient = (overrides: Partial<DashboardClient> = {}): DashboardClient =
   listAnnouncements: vi.fn(async () => announcements),
   getTimetable: vi.fn(async () => []),
   getExamSchedule: vi.fn(async () => []),
+  listPeriodReports: vi.fn(async (): Promise<PeriodReport[]> => []),
   ...overrides,
 })
 
@@ -121,6 +132,14 @@ const EXAM: ExamScheduleEntry = {
 }
 
 const DASHBOARD_NOW = Date.parse('2026-10-27T10:00:00Z')
+
+const report = (period: string, average: number | null): PeriodReport => ({
+  period: { fr: period, ar: period },
+  level: { fr: 'L2', ar: 'L2' },
+  average,
+  creditsEarned: null,
+  units: [],
+})
 
 const memoryStore = (
   entries = new Map<string, string>(),
@@ -168,7 +187,7 @@ const STUDENT_NAME = 'BEN ALI AMINA'
 
 const copy = (locale: (typeof LOCALES)[number] = 'fr') => messages[locale].accueil
 /** One countdown unit as the student reads it: the figure and its label, e.g. `2h`. */
-const unit = (scope: HTMLElement, key: 'day' | 'days' | 'hours' | 'minutes'): string | null =>
+const unit = (scope: HTMLElement, key: 'days_one' | 'days_other' | 'hours' | 'minutes'): string | null =>
   within(scope).queryByText(copy().schedule[key])?.parentElement?.textContent ?? null
 
 afterEach(cleanup)
@@ -188,7 +207,7 @@ describe('Accueil', () => {
     await reached('ready')
 
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(messages.fr.destinations.home)
-    // A single enrolment is a fixed label, never a picker, in the same place as every screen.
+    // A single enrollment is a fixed label, never a picker, in the same place as every screen.
     expect(screen.queryByRole('button', { name: messages.fr.yearSelector.label })).toBeNull()
     expect(screen.getByText(CURRENT)).toBeTruthy()
 
@@ -198,13 +217,14 @@ describe('Accueil', () => {
     expect(panel.querySelector('.today-where')?.textContent).toBe(
       `Licence 3 · InformatiqueUSTHB · ${CURRENT}`,
     )
-    expect(within(panel).getByRole('link', { name: messages.fr.destinations.cards }).getAttribute('href')).toBe(
-      href('fr', 'cards'),
-    )
+    const cards = within(panel).getByRole('link', { name: messages.fr.destinations.cards })
+    expect(cards.getAttribute('href')).toBe(href('fr', 'cards'))
+    // The Meaning Rule keeps sun for the account and the language, so a plain link is neutral.
+    expect(cards.getAttribute('data-tone')).toBe('neutral')
     expect(screen.queryByText(copy().card.label)).toBeNull()
     // The island draws no services list: the page prerenders the rows beside it, outside the island.
     expect(screen.queryByRole('navigation', { name: 'Accès rapide' })).toBeNull()
-    expect(screen.queryByRole('link', { name: copy().items.timetable })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Emploi du temps' })).toBeNull()
     expect(screen.queryByRole('region', { name: copy().groups.studies })).toBeNull()
 
     // The card itself lives on Cartes; Accueil neither draws it nor reads its photo.
@@ -279,7 +299,7 @@ describe('Accueil', () => {
     expect(within(today).getByText(/mardi 27 octobre/i)).toBeTruthy()
 
     const next = await screen.findByRole('region', { name: 'Prochain examen' })
-    expect(unit(next, 'days')).toBe('4jours')
+    expect(unit(next, 'days_other')).toBe('4jours')
     expect(unit(next, 'hours')).toBe('0h')
     expect(unit(next, 'minutes')).toBe('30min')
   })
@@ -291,8 +311,8 @@ describe('Accueil', () => {
     renderAccueil({ client, now: () => DASHBOARD_NOW })
 
     const next = await screen.findByRole('region', { name: 'Prochain examen' })
-    expect(unit(next, 'day')).toBe('1jour')
-    expect(unit(next, 'days')).toBeNull()
+    expect(unit(next, 'days_one')).toBe('1jour')
+    expect(unit(next, 'days_other')).toBeNull()
   })
 
   it('labels a bare room code as a room, but not a room MESRS already named by its kind', async () => {
@@ -377,14 +397,111 @@ describe('Accueil', () => {
     expect(moduleMarks(next)).toEqual(mark)
   })
 
-  it('keeps the slot after the next exam free, with the announcements directly below', async () => {
+  it("sets the announcements on the student's sheet, after the next exam", async () => {
     const client = fakeClient({ getExamSchedule: vi.fn(async () => [EXAM]) })
     renderAccueil({ client, now: () => DASHBOARD_NOW })
 
     const sheet = await screen.findByRole('region', { name: STUDENT_NAME })
     const notices = await screen.findByRole('region', { name: copy().announcements.title })
+    await screen.findByRole('region', { name: copy().schedule.nextExam })
 
-    expect(sheet.nextElementSibling).toBe(notices)
+    // Beside today's classes on a wide screen (the grid's "notes" area), last on a phone.
+    expect(notices.parentElement).toBe(sheet)
+    expect(sheet.lastElementChild).toBe(notices)
+  })
+
+  it('shows the latest closed semester average beside the exam, linked to Notes', async () => {
+    const listPeriodReports = vi.fn(async (): Promise<PeriodReport[]> => [
+      report('Semestre 1', 11.5),
+      report('Semestre 2', 8.25),
+      report('Semestre 3', null),
+    ])
+    renderAccueil({ client: fakeClient({ listPeriodReports }), now: () => DASHBOARD_NOW })
+
+    const block = await screen.findByRole('region', { name: /Moyenne/ })
+    expect(listPeriodReports).toHaveBeenCalledWith(UUID, 12)
+    expect(block.getAttribute('data-result')).toBe('fail')
+    expect(block.textContent).toContain('Semestre 2')
+    expect(block.textContent).toContain('8,25')
+    expect(within(block).getByRole('link').getAttribute('href')).toBe(href('fr', 'notes'))
+    // Before the notices, so a phone reads exam, average, classes, then announcements.
+    const sheet = screen.getByRole('region', { name: STUDENT_NAME })
+    expect(block.parentElement).toBe(sheet)
+    expect(sheet.lastElementChild?.previousElementSibling).toBe(block)
+  })
+
+  it('holds the day back until the average is in, then shows both in one paint', async () => {
+    let answer: (reports: PeriodReport[]) => void = () => {}
+    const listPeriodReports = vi.fn(
+      () => new Promise<PeriodReport[]>((resolve) => (answer = resolve)),
+    )
+    const getTimetable = vi.fn(async () => [CLASS])
+    const { container } = renderAccueil({
+      client: fakeClient({ listPeriodReports, getTimetable }),
+      now: () => DASHBOARD_NOW,
+    })
+
+    await screen.findByRole('region', { name: STUDENT_NAME })
+    await waitFor(() => expect(listPeriodReports).toHaveBeenCalled())
+    // The name is up; the day waits, and so do the service rows under the field.
+    expect(screen.queryByRole('region', { name: 'Cours du jour' })).toBeNull()
+    expect(container.querySelector('main')?.getAttribute('data-field')).toBe('settling')
+
+    answer([report('Semestre 1', 12)])
+    await screen.findByRole('region', { name: 'Cours du jour' })
+    expect(screen.getByRole('region', { name: /Moyenne/ })).toBeTruthy()
+    expect(container.querySelector('main')?.hasAttribute('data-field')).toBe(false)
+  })
+
+  it('shows the day on its own when the average is slower than the settle wait', async () => {
+    const listPeriodReports = vi.fn(() => new Promise<PeriodReport[]>(() => {}))
+    const getTimetable = vi.fn(async () => [CLASS])
+    renderAccueil({ client: fakeClient({ listPeriodReports, getTimetable }), now: () => DASHBOARD_NOW })
+
+    await screen.findByRole('region', { name: 'Cours du jour' }, { timeout: FIELD_SETTLE_MS + 1000 })
+    expect(screen.queryByRole('region', { name: /Moyenne/ })).toBeNull()
+  })
+
+  it('shows the same average and verdict as Notes does for the same semester', async () => {
+    const reports = [report('Semestre 1', 9.999)]
+    const listPeriodReports = vi.fn(async () => reports)
+    const client = { ...fakeClient({ listPeriodReports }), getPeriods: vi.fn(async () => []),
+      getExamGrades: vi.fn(async () => [
+        {
+          moduleId: asModuleId(1),
+          module: { fr: 'Analyse', ar: null },
+          period: { fr: 'Semestre 1', ar: 'السداسي 1' },
+          score: 12,
+          coefficient: null,
+          appeal: { allowed: false, requested: false, granted: false, opens: null, closes: null },
+        },
+      ]),
+      getCcGrades: vi.fn(async () => []),
+    }
+    const figure = (block: Element) => [
+      block.getAttribute('data-result'),
+      block.querySelector('.average-figure')?.textContent,
+    ]
+
+    const accueil = renderAccueil({ client, now: () => DASHBOARD_NOW })
+    const home = figure(await screen.findByRole('region', { name: /Moyenne/ }))
+    accueil.unmount()
+
+    const notes = render(<Notes locale="fr" client={client} store={yearStore()} isOnline={() => true} />)
+    await waitFor(() => expect(notes.container.querySelector('.guide-average')).toBeTruthy())
+    expect(figure(notes.container.querySelector('.guide-average') as Element)).toEqual(home)
+    expect(home[0]).toBe('fail')
+  })
+
+  it('leaves the average out when the transcript read fails or no period is closed', async () => {
+    renderAccueil({
+      client: fakeClient({ listPeriodReports: vi.fn(async () => { throw new UpstreamError(500) }) }),
+      now: () => DASHBOARD_NOW,
+    })
+    await screen.findByRole('region', { name: copy().announcements.title })
+    await reached('ready')
+    expect(screen.queryByRole('region', { name: /Moyenne/ })).toBeNull()
+    expect(latestAverage([report('Semestre 1', null)])).toBeNull()
   })
 
   it('goes Cached with the date of the data when a refresh of the schedule fails', async () => {
@@ -401,6 +518,9 @@ describe('Accueil', () => {
     await screen.findByRole('region', { name: 'Cours du jour' })
     await reached('ready')
     expect(screen.queryByRole('status')).toBeNull()
+    // The blocks arrive with their data, and Preact attaches their focus listeners after the paint
+    // (within 100 ms when no frame comes), so the refocus waits for that.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 120)))
 
     fireEvent(window, new Event('focus'))
 
@@ -467,7 +587,7 @@ describe('Accueil', () => {
     const trigger = screen.getByRole('button', { name: messages.fr.yearSelector.label })
     expect(trigger.textContent).toContain('2025-2026')
     expect(container.querySelector('.home-heading h1 + [data-year-bar]')).toBeTruthy()
-    expect(container.textContent).not.toContain(messages.fr.gates.historicalYearShort)
+    expect(container.textContent).not.toContain('Lecture seule')
   })
 
   it('collapses both blocks when all classes are on other days and all exams have started', async () => {
@@ -513,7 +633,7 @@ describe('Accueil', () => {
     })
     const shared = { locale: 'fr' as const, cache: cacheFor(), store: yearStore(), client }
     const timetable = render(<Timetable {...shared} />)
-    expect(await screen.findByText('Algorithmique')).toBeTruthy()
+    expect(await within(await screen.findByRole('tabpanel')).findByText('Algorithmique')).toBeTruthy()
     timetable.unmount()
     const exams = render(<ExamSchedule {...shared} />)
     expect(await screen.findByText('Analyse')).toBeTruthy()
@@ -732,7 +852,7 @@ describe('Accueil', () => {
     expect(screen.getByText('BEN ALI AMINA')).toBeTruthy()
   })
 
-  it('is Error with one retry when the enrolment read fails with nothing on screen', async () => {
+  it('is Error with one retry when the enrollment read fails with nothing on screen', async () => {
     const getEnrollments = vi
       .fn<AccueilClient['getEnrollments']>()
       .mockRejectedValueOnce(new UpstreamError(404))
@@ -763,16 +883,16 @@ describe('Accueil', () => {
     expect(screen.getByRole('status').textContent).toContain('Hors ligne')
   })
 
-  it('is the no-enrolment gate, with one action, under the title', async () => {
+  it('is the no-enrollment gate, with one action, under the title', async () => {
     renderAccueil({ client: fakeClient({ getEnrollments: vi.fn(async () => []) }) })
 
     await reached('gated')
 
     expect(screen.getByRole('main').textContent).toContain(
-      interpolate(messages.fr.gates.noEnrolment, { year: CURRENT }),
+      interpolate(messages.fr.gates.noEnrollment, { year: CURRENT }),
     )
     expect(
-      screen.getByRole('link', { name: messages.fr.gates.noEnrolmentAction }).getAttribute('href'),
+      screen.getByRole('link', { name: messages.fr.gates.noEnrollmentAction }).getAttribute('href'),
     ).toBe('/fr/inscriptions')
   })
 
@@ -849,7 +969,7 @@ describe('Accueil startup', () => {
   })
 })
 
-describe('Accueil in the reading-room world', () => {
+describe('Accueil on the Guide Map', () => {
   it('lays the heading and one today sheet in one column, with no services list', async () => {
     const { container } = renderAccueil({
       client: fakeClient({

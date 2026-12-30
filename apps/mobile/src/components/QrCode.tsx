@@ -1,7 +1,7 @@
 import { memo } from 'react'
 import { StyleSheet, View } from 'react-native'
 import type { QrSymbol } from '../qr'
-import { colours } from '../theme'
+import { studentCard } from '../theme'
 
 export interface QrCodeProps {
   readonly symbol: QrSymbol
@@ -10,13 +10,17 @@ export interface QrCodeProps {
   readonly label: string
 }
 
+/** The whole pixels one module takes when the code is drawn in a square of `size`. */
+export const moduleSize = (symbol: QrSymbol, size: number): number =>
+  Math.max(1, Math.floor(size / symbol.size))
+
 /**
  * A QR code as a grid of modules. React Native has no canvas, so the matrix the shared encoder
  * produces is painted directly: no native module, no extra dependency, and it works offline and
  * in a Saved copy because the symbol comes from the cache's own payload.
  */
 export const QrCode = memo(function QrCode({ symbol, size, label }: QrCodeProps) {
-  const module = Math.max(1, Math.floor(size / symbol.size))
+  const module = moduleSize(symbol, size)
   const drawn = module * symbol.size
   const rows = []
   for (let row = 0; row < symbol.size; row += 1) {
@@ -55,7 +59,7 @@ export const QrCode = memo(function QrCode({ symbol, size, label }: QrCodeProps)
 
 const styles = StyleSheet.create({
   frame: {
-    backgroundColor: colours.white,
+    backgroundColor: studentCard.qrGround,
     overflow: 'hidden',
   },
   row: {
@@ -65,9 +69,9 @@ const styles = StyleSheet.create({
     // Whole pixels keep a 33-module code from blurring at 1x.
   },
   dark: {
-    backgroundColor: colours.ink,
+    backgroundColor: studentCard.ink,
   },
   light: {
-    backgroundColor: colours.white,
+    backgroundColor: studentCard.qrGround,
   },
 })

@@ -1,69 +1,88 @@
 import type { ProgresClient } from '@progres/client'
-import { DEFAULT_LOCALE, messages, type Locale } from '@progres/i18n'
-import { resolveFreshnessTier, staleTimeFor } from '@progres/hooks'
+import { isHistoricalYear, resolveFreshnessTier, staleTimeFor } from '@progres/hooks'
+import { DEFAULT_LOCALE, formatWeekday, messages, type Locale } from '@progres/i18n'
 import { useState } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
-import { YearBar } from '../components/YearBar'
-import { Body, Chip, List, Row, Screen, Skeleton, ltrIsolate, usePalette } from '../components/ui'
+import { ScrollView, View } from 'react-native'
+import { GuideYearScreen, useGuideFrameStyles } from '../components/GuideFrame'
+import { SkeletonBlock } from '../components/notices'
+import { StateLoading } from '../components/ScreenStates'
+import { Text } from '../components/Text'
+import { Chip, usePalette } from '../components/ui'
+import { ClassSpotlight, SessionRows } from './ScheduleBlocks'
 import { timetableModel, type TimetableView } from './timetableModel'
 import { useAcademic, useTimetable } from './useAcademic'
-import { scopeGate } from './yearScope'
+import { useScheduleTick } from './useScheduleTick'
+import { enrollmentGate } from './yearScope'
 
 export interface AcademicScreenProps {
   readonly client: ProgresClient
   readonly locale?: Locale
 }
 
-/**
- * Emploi du temps: the week as a grid or as a list, both read from the selected enrolment, with
- * the same six states as web plus the mobile Saved copy (ADR 0006).
- */
+/** The selected enrollment's timetable, with the next class on the field and two ways to read the week. */
 export function TimetableScreen({ client, locale = DEFAULT_LOCALE }: AcademicScreenProps) {
+  const guide = useGuideFrameStyles()
   const palette = usePalette()
   const academic = useAcademic(client)
   const week = useTimetable(academic, client)
-  const [view, setView] = useState<TimetableView>('grid')
+  const [view, setView] = useState<TimetableView>('day')
+  const [picked, setPicked] = useState<number | null>(null)
+  const self = messages[locale].timetable
+  const yearCode = academic.scope.selected?.yearCode ?? null
+  const currentYear = !isHistoricalYear(yearCode, academic.scope.currentYearCode)
 
   const model = timetableModel({
     query: week.query,
     session: academic.sessionState,
     online: week.online,
     now: Date.now(),
-    staleTime: staleTimeFor(
-      resolveFreshnessTier(
-        'slow',
-        academic.scope.selected?.yearCode ?? null,
-        academic.scope.currentYearCode,
-      ),
-    ),
-    gate: scopeGate(academic.scope),
+    staleTime: staleTimeFor(resolveFreshnessTier('slow', yearCode, academic.scope.currentYearCode)),
+    // A past year is no gate here, as on the web: its rows, or Empty, still show (#57).
+    gate: academic.scopeQuery.status === 'success' ? enrollmentGate(academic.scope) : null,
     locale,
+    currentYear,
   })
+  useScheduleTick(model.showsViewSwitch && currentYear ? 60_000 : null)
+
+  const selectedDay = model.days[picked ?? model.openingDay]
+  const leadDay = model.lead?.day ?? null
 
   return (
-    <Screen
-      title={model.title}
+    <GuideYearScreen
+      locale={locale}
       chrome={model}
       palette={palette}
       onRetry={week.refetch}
-      gateAction={null}
+      academic={academic}
+      lead={
+        model.lead !== null ? (
+          <ClassSpotlight
+            locale={locale}
+            row={model.lead}
+            {...(leadDay === null || leadDay === model.today
+              ? {}
+              : { day: formatWeekday(locale, leadDay) })}
+          />
+        ) : model.kind === 'loading' ? (
+          <SkeletonBlock height={92} width="80%" />
+        ) : currentYear && model.showsViewSwitch ? (
+          <Text style={guide.display}>{self.weekFinished}</Text>
+        ) : null
+      }
     >
-      <YearBar
-        scope={academic.scope}
-        palette={palette}
-        locale={locale}
-        onSelect={(diaId, yearCode) => academic.chooseYear({ uuid: academic.keys.uuid, diaId, yearCode })}
-      />
-
-      {model.kind === 'loading' ? <Skeleton rows={7} palette={palette} /> : null}
+      {model.kind === 'loading' ? (
+        <View style={guide.sheet}>
+          <StateLoading locale={locale} rows={7} />
+        </View>
+      ) : null}
 
       {model.showsViewSwitch ? (
-        <View accessibilityRole="tablist" style={styles.switch}>
+        <View accessibilityRole="tablist" style={guide.meta}>
           <Chip
-            label={model.gridLabel}
-            selected={view === 'grid'}
+            label={model.dayLabel}
+            selected={view === 'day'}
             palette={palette}
-            onPress={() => setView('grid')}
+            onPress={() => setView('day')}
           />
           <Chip
             label={model.listLabel}
@@ -74,93 +93,42 @@ export function TimetableScreen({ client, locale = DEFAULT_LOCALE }: AcademicScr
         </View>
       ) : null}
 
-      {model.showsViewSwitch && view === 'grid'
-        ? model.days.map((day) => (
-            <View key={day.day} style={styles.section}>
-              <Text style={[styles.day, { color: palette.text }]}>{day.label}</Text>
-              {day.noSession === null ? (
-                <List>
-                  {day.rows.map((row) => (
-                    <SessionLine key={row.key} row={row} locale={locale} palette={palette} />
-                  ))}
-                </List>
-              ) : (
-                <Text style={[styles.muted, { color: palette.muted }]}>{day.noSession}</Text>
-              )}
-            </View>
-          ))
-        : null}
+      {model.showsViewSwitch && view === 'day' && selectedDay !== undefined ? (
+        <View style={guide.section}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            accessibilityRole="tablist"
+            accessibilityLabel={self.days}
+            contentContainerStyle={guide.dayTabs}
+          >
+            {model.days.map((day) => (
+              <Chip
+                key={day.day}
+                label={formatWeekday(locale, day.day, 'short').replace(/\.$/u, '')}
+                accessibilityLabel={day.label}
+                selected={day.day === selectedDay.day}
+                palette={palette}
+                onPress={() => setPicked(day.day)}
+              />
+            ))}
+          </ScrollView>
+          <View style={[guide.sheet, guide.section]}>
+            <Text style={guide.sectionTitle}>{selectedDay.label}</Text>
+            {selectedDay.noSession === null ? (
+              <SessionRows rows={selectedDay.rows} locale={locale} />
+            ) : (
+              <Text style={guide.muted}>{selectedDay.noSession}</Text>
+            )}
+          </View>
+        </View>
+      ) : null}
 
       {model.showsViewSwitch && view === 'list' ? (
-        <List>
-          {model.list.map((row) => (
-            <SessionLine
-              key={row.key}
-              row={{ ...row, module: `${row.day} · ${row.module ?? ''}` }}
-              locale={locale}
-              palette={palette}
-            />
-          ))}
-        </List>
+        <View style={guide.sheet}>
+          <SessionRows rows={model.list} locale={locale} />
+        </View>
       ) : null}
-    </Screen>
+    </GuideYearScreen>
   )
 }
-
-function SessionLine({
-  row,
-  locale,
-  palette,
-}: {
-  readonly row: {
-    readonly time: string | null
-    readonly module: string | null
-    readonly period: string | null
-    readonly room: string | null
-  }
-  readonly locale: Locale
-  readonly palette: ReturnType<typeof usePalette>
-}) {
-  return (
-    <Row palette={palette}>
-      {row.time === null ? null : (
-        <Body palette={palette} isolate>
-          {ltrIsolate(row.time)}
-        </Body>
-      )}
-      {row.module === null ? null : <Body palette={palette}>{row.module}</Body>}
-      {row.period === null ? null : (
-        <Body palette={palette} tone="muted">
-          {row.period}
-        </Body>
-      )}
-      {row.room === null ? null : (
-        <Body palette={palette} tone="muted" isolate>
-          {ltrIsolate(row.room)}
-        </Body>
-      )}
-      {row.time === null && row.module === null ? (
-        <Body palette={palette} tone="muted">
-          {messages[locale].timetable.noSession}
-        </Body>
-      ) : null}
-    </Row>
-  )
-}
-
-const styles = StyleSheet.create({
-  switch: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  section: {
-    gap: 6,
-  },
-  day: {
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  muted: {
-    fontSize: 14,
-  },
-})

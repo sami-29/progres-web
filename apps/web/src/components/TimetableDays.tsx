@@ -1,7 +1,8 @@
 import type { TimetableSession } from '@progres/client'
 import { documentAttributes, formatWeekday, type Locale } from '@progres/i18n'
 import { messages } from '../copy'
-import { SessionLine, sessionsOfDay, type SessionStatus } from './timetableRows'
+import { sessionsOfDay, type SessionStatus } from '@progres/hooks/schedule'
+import { SessionLine } from './timetableRows'
 
 // MESRS numbers the day 0 = Sunday; the week runs Sunday to Saturday.
 export const WEEK = [0, 1, 2, 3, 4, 5, 6] as const
@@ -32,7 +33,8 @@ export interface TimetableDaysProps {
  */
 export function TimetableDays(props: TimetableDaysProps) {
   const { locale, sessions, today } = props
-  const self = messages[locale].timetable
+  const copy = messages[locale]
+  const self = copy.timetable
   const selected = props.picked ?? openingDay(sessions, today)
   const rows = sessionsOfDay(sessions, selected)
   const forward = documentAttributes(locale).dir === 'rtl' ? 'ArrowLeft' : 'ArrowRight'
@@ -73,18 +75,25 @@ export function TimetableDays(props: TimetableDaysProps) {
           </button>
         ))}
       </div>
-      <div role="tabpanel" id={PANEL_ID} aria-labelledby={tabId(selected)} tabIndex={0}>
+      <div
+        class="guide-sheet"
+        role="tabpanel"
+        id={PANEL_ID}
+        aria-labelledby={tabId(selected)}
+        tabIndex={0}
+      >
         <h2>{formatWeekday(locale, selected)}</h2>
         {rows.length === 0 ? (
           <p>{self.noSession}</p>
         ) : (
-          <ul>
+          <ul class="guide-ruled guide-session-list">
             {rows.map((session, index) => (
               <SessionLine
                 key={`${selected}-${session.id ?? index}`}
                 locale={locale}
                 session={session}
                 status={props.statuses.get(session)}
+                roomLabel={copy.accueil.schedule.room}
               />
             ))}
           </ul>

@@ -13,7 +13,7 @@ export type ExamScheduleReader = Pick<ProgresClient, 'getExamSchedule'>
 
 /**
  * Everything one schedule read needs, kept together: the cache and the client it reads through,
- * the enrolment and its selection, the current year that sets the freshness tier, and whether
+ * the enrollment and its selection, the current year that sets the freshness tier, and whether
  * the student asked for a refresh. Accueil and the two schedule screens read through the same
  * two functions below, so their keys and their freshness policy cannot drift apart.
  */

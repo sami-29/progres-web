@@ -1,3 +1,4 @@
+import type { Enrollment, SetramCard, TransportRequest } from '@progres/client'
 import { createQueryClient, createStudentKeys, createYearSelectionStore } from '@progres/hooks'
 import { formatDate, interpolate, messages } from '@progres/i18n'
 import { describe, expect, it, vi } from 'vitest'
@@ -13,9 +14,25 @@ import {
   previous,
   student,
 } from '../test/fixtures'
-import { loadCartes } from './cartes'
+import { loadCartes, type CartesClient } from './cartes'
 
 const keys = createStudentKeys(UUID)
+
+const LOGO = 'data:image/png;base64,bG9nbw=='
+const SETRAM: SetramCard = { qrCode: 'SETRAM-2026-0481742', expiresAt: '2027-06-30' }
+const paidRequest = (paid: boolean | null): TransportRequest => ({
+  id: 9,
+  requestedAt: '2026-09-20',
+  cardExpiresAt: null,
+  qrCode: null,
+  paid,
+})
+const withNumber = (entry: Enrollment, registrationNumber: string): Enrollment => ({
+  ...entry,
+  registrationNumber,
+})
+/** The enrollment as MESRS sends it today: it names its establishment, the logo's address. */
+const atEstablishment = (entry: Enrollment): Enrollment => ({ ...entry, establishmentId: 3 })
 
 /** The phone after a session end: exactly what #48 hydrated, nothing that needs a request. */
 const savedCache = () => {
@@ -40,10 +57,38 @@ const watchFetches = (queryClient: ReturnType<typeof createQueryClient>) => {
   return fetches
 }
 
+/** A live client that answers every read Cartes makes, and records each call. */
+const liveClient = (answers: {
+  readonly enrollments?: readonly Enrollment[]
+  readonly request?: TransportRequest | null
+  readonly setram?: SetramCard | null
+  readonly accommodation?: readonly unknown[]
+  readonly logo?: string | null
+  readonly fail?: boolean
+} = {}) => {
+  const called: string[] = []
+  const answer = <T,>(name: string, value: T) => {
+    called.push(name)
+    return answers.fail === true ? Promise.reject(new TypeError('Network request failed')) : Promise.resolve(value)
+  }
+  const client: CartesClient = {
+    getEnrollments: () => answer('getEnrollments', [...(answers.enrollments ?? [previous, current])]),
+    getCurrentYear: () => answer('getCurrentYear', academicYear()),
+    getStudent: () => answer('getStudent', student),
+    getStudentPhoto: () => answer('getStudentPhoto', PHOTO),
+    getEstablishmentLogo: () => answer('getEstablishmentLogo', answers.logo ?? null),
+    getTransportRequest: () => answer('getTransportRequest', answers.request ?? null),
+    getSetramCard: () => answer('getSetramCard', answers.setram ?? null),
+    getRegistrationWilaya: () => answer('getRegistrationWilaya', null),
+    listAccommodationRequests: () =>
+      answer('listAccommodationRequests', [...(answers.accommodation ?? [])] as never),
+  }
+  return { client, called }
+}
+
 describe('Cartes in the Saved copy', () => {
-  it('renders the three stacked cards and their QR codes with zero client calls', async () => {
+  it('shows only the student card when the copy confirms no other, with zero client calls', async () => {
     const queryClient = savedCache()
-    queryClient.setQueryData(keys.accommodation(current.id), [{ id: 1 }])
     const fetches = watchFetches(queryClient)
     const queriesBefore = queryClient.getQueryCache().getAll().length
 
@@ -52,7 +97,6 @@ describe('Cartes in the Saved copy', () => {
       locale: 'fr',
       store: selectionStore(),
       session: 'saved',
-      matricule: null,
     })
 
     // A Saved copy fires no request: not one query was fetched or added.
@@ -61,33 +105,90 @@ describe('Cartes in the Saved copy', () => {
 
     expect(model.kind).toBe('ready')
     if (model.kind !== 'ready') return
-    expect(model.cards.map((card) => card.kind)).toEqual([
-      'inscription',
-      'accommodation',
-      'transport',
-    ])
-    const inscription = model.cards[0]
-    const accommodation = model.cards[1]
-    const transport = model.cards[2]
-    expect(inscription?.payload).toBe(`/checkInscription/${current.uuid}`)
-    expect(transport?.payload).toBe(`/checkTransport/${current.uuid}`)
-    expect(accommodation?.payload).toBe(`checkHebergement/${current.uuid}`)
-    // The payload is only useful if it becomes a scannable symbol on screen.
-    for (const card of model.cards) {
-      expect(card.qr, card.kind).not.toBeNull()
-      expect(card.qr?.size, card.kind).toBeGreaterThanOrEqual(21)
-      expect(card.qr?.modules.some(Boolean), card.kind).toBe(true)
+    expect(model.cards.inscription?.payload).toBe(`/checkInscription/${current.uuid}`)
+    expect(model.cards.inscription?.qr?.modules.some(Boolean)).toBe(true)
+    // A card the account lacks is not shown: no placeholder, no "none recorded" line.
+    expect(model.cards.transport).toBeNull()
+    expect(model.cards.setram).toBeNull()
+    expect(model.cards.accommodation).toBeNull()
+  })
+
+  it('shows the transport, SETRAM and accommodation cards the copy confirms, each with its own code', async () => {
+    const queryClient = savedCache()
+    queryClient.setQueryData(keys.transportFacts(current.id), { request: paidRequest(true), card: SETRAM, wilaya: null })
+    queryClient.setQueryData(keys.accommodation(current.id), [{ id: 1 }])
+
+    const model = await loadCartes({
+      queryClient,
+      locale: 'fr',
+      store: selectionStore(),
+      session: 'saved',
+    })
+
+    expect(model.kind).toBe('ready')
+    if (model.kind !== 'ready') return
+    expect(model.cards.transport?.payload).toBe(`/checkTransport/${current.uuid}`)
+    // The SETRAM code is MESRS's own string, drawn as it was sent.
+    expect(model.cards.setram?.payload).toBe(SETRAM.qrCode)
+    expect(model.cards.setram?.expires).toBe(
+      interpolate(messages.fr.cartes.setramCard.expires, { date: '30/06/2027' }),
+    )
+    expect(model.cards.accommodation?.payload).toBe(`checkHebergement/${current.uuid}`)
+    for (const card of [model.cards.transport, model.cards.setram, model.cards.accommodation]) {
+      expect(card?.qr?.size).toBeGreaterThanOrEqual(21)
     }
-    expect(model.cards.map((card) => card.title)).toEqual([
-      messages.fr.cartes.inscription.title,
-      messages.fr.cartes.accommodation.title,
-      messages.fr.cartes.transport.title,
-    ])
-    expect(model.cards.map((card) => card.instruction)).toEqual([
-      messages.fr.cartes.scan,
-      messages.fr.cartes.scan,
-      messages.fr.cartes.scan,
-    ])
+  })
+
+  it('shows no transport card when MESRS says transport is not paid', async () => {
+    const queryClient = savedCache()
+    queryClient.setQueryData(keys.transportFacts(current.id), { request: paidRequest(false), card: null, wilaya: null })
+
+    const model = await loadCartes({
+      queryClient,
+      locale: 'fr',
+      store: selectionStore(),
+      session: 'saved',
+    })
+
+    expect(model.kind === 'ready' && model.cards.transport).toBeNull()
+  })
+
+  it('prints the Registration number and the academic year of the selected enrollment', async () => {
+    const queryClient = savedCache()
+    queryClient.setQueryData(keys.enrollments(), [previous, withNumber(current, '202600000001')])
+
+    const model = await loadCartes({
+      queryClient,
+      locale: 'fr',
+      store: selectionStore(),
+      session: 'saved',
+    })
+
+    expect(model.kind).toBe('ready')
+    if (model.kind !== 'ready') return
+    expect(model.enrollment?.registrationNumber).toBe('202600000001')
+    expect(model.enrollment?.yearCode).toBe(CURRENT)
+  })
+
+  it('reads the establishment logo from the copy, and leaves the crest when there is none', async () => {
+    const queryClient = savedCache()
+    queryClient.setQueryData(keys.enrollments(), [previous, atEstablishment(current)])
+    const withoutLogo = await loadCartes({
+      queryClient,
+      locale: 'fr',
+      store: selectionStore(),
+      session: 'saved',
+    })
+    expect(withoutLogo.kind === 'ready' && withoutLogo.logo).toBeNull()
+
+    queryClient.setQueryData(keys.logo(3), LOGO)
+    const withLogo = await loadCartes({
+      queryClient,
+      locale: 'fr',
+      store: selectionStore(),
+      session: 'saved',
+    })
+    expect(withLogo.kind === 'ready' && withLogo.logo).toBe(LOGO)
   })
 
   it('dates the Saved-copy banner from the cache, so the shell can show it', async () => {
@@ -99,7 +200,6 @@ describe('Cartes in the Saved copy', () => {
       locale: 'fr',
       store: selectionStore(),
       session: 'saved',
-      matricule: null,
     })
 
     expect(savedCopyUpdatedAt(queryClient)).not.toBeNull()
@@ -109,31 +209,10 @@ describe('Cartes in the Saved copy', () => {
         date: formatDate('fr', NOW),
       }),
     )
-    expect(messages.fr.savedCopy.signIn.length).toBeGreaterThan(0)
     vi.useRealTimers()
   })
 
-  it('says there is no accommodation record instead of inventing a code', async () => {
-    const queryClient = savedCache()
-    queryClient.setQueryData(keys.accommodation(current.id), [])
-
-    const model = await loadCartes({
-      queryClient,
-      locale: 'fr',
-      store: selectionStore(),
-      session: 'saved',
-      matricule: null,
-    })
-
-    expect(model.kind).toBe('ready')
-    if (model.kind !== 'ready') return
-    const accommodation = model.cards.find((card) => card.kind === 'accommodation')
-    expect(accommodation?.payload).toBeNull()
-    expect(accommodation?.qr).toBeNull()
-    expect(accommodation?.unavailable).toBe(messages.fr.cartes.accommodation.none)
-  })
-
-  it('uses the persisted year selection for the enrolment it prints', async () => {
+  it('uses the persisted year selection for the enrollment it prints', async () => {
     const queryClient = savedCache()
     const store = selectionStore()
     await store.write({ uuid: UUID, diaId: previous.id, yearCode: previous.yearCode })
@@ -143,16 +222,30 @@ describe('Cartes in the Saved copy', () => {
       locale: 'fr',
       store,
       session: 'saved',
-      matricule: null,
     })
 
     expect(model.kind).toBe('ready')
     if (model.kind !== 'ready') return
     expect(model.enrollment?.id).toBe(previous.id)
-    expect(model.cards[0]?.payload).toBe(`/checkInscription/${previous.uuid}`)
+    expect(model.cards.inscription?.payload).toBe(`/checkInscription/${previous.uuid}`)
   })
 
-  it('shows the no-enrolment gate with one action when the cache holds no enrolment', async () => {
+  it('offers every enrolled year to the year picker, current first, with the selected one', async () => {
+    const store = selectionStore()
+    await store.write({ uuid: UUID, diaId: previous.id, yearCode: previous.yearCode })
+
+    const model = await loadCartes({ queryClient: savedCache(), locale: 'fr', store, session: 'saved' })
+
+    expect(model.kind).toBe('ready')
+    if (model.kind !== 'ready') return
+    expect(model.years.uuid).toBe(UUID)
+    expect(model.years.options.map((option) => option.yearCode)).toEqual([CURRENT, previous.yearCode])
+    expect(model.years.options[0]?.label).toBe('Informatique')
+    expect(model.years.selectedDiaId).toBe(previous.id)
+    expect(model.years.currentYearCode).toBe(CURRENT)
+  })
+
+  it('shows the no-enrollment gate with one action when the cache holds no enrollment', async () => {
     const queryClient = createQueryClient()
     queryClient.setQueryData(keys.enrollments(), [])
     queryClient.setQueryData(keys.currentYear(), academicYear())
@@ -162,15 +255,14 @@ describe('Cartes in the Saved copy', () => {
       locale: 'fr',
       store: selectionStore(),
       session: 'saved',
-      matricule: null,
     })
 
-    expect(model.kind).toBe('no-enrolment')
-    if (model.kind !== 'no-enrolment') return
+    expect(model.kind).toBe('no-enrollment')
+    if (model.kind !== 'no-enrollment') return
     expect(model.gate.message).toBe(
-      interpolate(messages.fr.gates.noEnrolment, { year: CURRENT }),
+      interpolate(messages.fr.gates.noEnrollment, { year: CURRENT }),
     )
-    expect(model.gate.action).toBe(messages.fr.gates.noEnrolmentAction)
+    expect(model.gate.action).toBe(messages.fr.gates.noEnrollmentAction)
     expect(model.gate.route).toBe('enrollments')
   })
 
@@ -180,7 +272,6 @@ describe('Cartes in the Saved copy', () => {
       locale: 'fr',
       store: selectionStore(),
       session: 'saved',
-      matricule: null,
     })
 
     expect(model.kind).toBe('no-cache')
@@ -189,32 +280,12 @@ describe('Cartes in the Saved copy', () => {
     expect(model.action).toBe(messages.fr.cartes.openHome)
   })
 
-  it('still reads the copy, without a request, while a live session is offline', async () => {
-    const queryClient = savedCache()
-    const fetches = watchFetches(queryClient)
-
-    const model = await loadCartes({
-      queryClient,
-      locale: 'fr',
-      store: selectionStore(),
-      session: 'live',
-      matricule: identityMatricule,
-    })
-
-    expect(fetches).toEqual([])
-    expect(model.kind).toBe('ready')
-    if (model.kind !== 'ready') return
-    expect(model.matricule).toBe(identityMatricule)
-    expect(model.cards[0]?.qr).not.toBeNull()
-  })
-
   it('reads in Arabic, right to left', async () => {
     const model = await loadCartes({
       queryClient: savedCache(),
       locale: 'ar',
       store: selectionStore(),
       session: 'saved',
-      matricule: null,
     })
 
     expect(model.dir).toBe('rtl')
@@ -222,4 +293,82 @@ describe('Cartes in the Saved copy', () => {
   })
 })
 
-const identityMatricule = '2026 16 0481742'
+describe('Cartes on a live session', () => {
+  it('reads transport, SETRAM, accommodation and the logo itself, without an earlier Transport visit', async () => {
+    const queryClient = savedCache()
+    const { client, called } = liveClient({
+      enrollments: [previous, withNumber(atEstablishment(current), '202600000001')],
+      request: paidRequest(true),
+      setram: SETRAM,
+      accommodation: [{ id: 1, year: null }],
+      logo: LOGO,
+    })
+
+    const model = await loadCartes({
+      queryClient,
+      locale: 'fr',
+      store: selectionStore(),
+      session: 'live',
+      uuid: UUID,
+      client,
+    })
+
+    expect(called).toEqual(
+      expect.arrayContaining([
+        'getEnrollments',
+        'getTransportRequest',
+        'getSetramCard',
+        'listAccommodationRequests',
+        'getEstablishmentLogo',
+      ]),
+    )
+    expect(model.kind).toBe('ready')
+    if (model.kind !== 'ready') return
+    expect(model.logo).toBe(LOGO)
+    // The enrollments are read fresh: they carry the Registration number a copy may lack.
+    expect(model.enrollment?.registrationNumber).toBe('202600000001')
+    expect(model.cards.transport).not.toBeNull()
+    expect(model.cards.setram).not.toBeNull()
+    expect(model.cards.accommodation).not.toBeNull()
+  })
+
+  it('opens on a fresh phone with no copy yet, from the live reads alone', async () => {
+    const { client } = liveClient()
+
+    const model = await loadCartes({
+      queryClient: createQueryClient(),
+      locale: 'fr',
+      store: selectionStore(),
+      session: 'live',
+      uuid: UUID,
+      client,
+    })
+
+    expect(model.kind).toBe('ready')
+    if (model.kind !== 'ready') return
+    expect(model.cards.inscription?.payload).toBe(`/checkInscription/${current.uuid}`)
+    expect(model.cards.transport).toBeNull()
+  })
+
+  it('keeps the copy when the reads cannot reach MESRS, and shows only the cards it confirms', async () => {
+    const queryClient = savedCache()
+    queryClient.setQueryData(keys.transportFacts(current.id), { request: paidRequest(true), card: null, wilaya: null })
+    const { client } = liveClient({ fail: true })
+
+    const model = await loadCartes({
+      queryClient,
+      locale: 'fr',
+      store: selectionStore(),
+      session: 'live',
+      uuid: UUID,
+      client,
+    })
+
+    expect(model.kind).toBe('ready')
+    if (model.kind !== 'ready') return
+    expect(model.cards.inscription?.qr).not.toBeNull()
+    expect(model.cards.transport?.payload).toBe(`/checkTransport/${current.uuid}`)
+    expect(model.cards.setram).toBeNull()
+    expect(model.cards.accommodation).toBeNull()
+  })
+})

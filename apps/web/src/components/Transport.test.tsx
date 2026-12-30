@@ -201,12 +201,12 @@ describe('Transport', () => {
     expect(getTransportRequest).toHaveBeenCalledTimes(2)
   })
 
-  it('gates a student with no enrolment and reads nothing', async () => {
+  it('gates a student with no enrollment and reads nothing', async () => {
     const client = fakeClient({ getEnrollments: vi.fn(async () => []) })
     renderTransport({ client })
 
     await reached('gated')
-    expect(screen.getByText(interpolate(messages.fr.gates.noEnrolment, { year: CURRENT }))).toBeTruthy()
+    expect(screen.getByText(interpolate(messages.fr.gates.noEnrollment, { year: CURRENT }))).toBeTruthy()
     expect(client.getTransportRequest).not.toHaveBeenCalled()
     expect(client.getSetramCard).not.toHaveBeenCalled()
     expect(client.getRegistrationWilaya).not.toHaveBeenCalled()
@@ -268,5 +268,60 @@ describe('Transport SETRAM QR code', () => {
     expect(screen.queryByRole('img')).toBeNull()
     expect(screen.getByRole('heading', { name: copy.request })).toBeTruthy()
     expect(state()).toBe('ready')
+  })
+})
+
+describe('Transport in the Guide Map', () => {
+  const main = () => screen.getByRole('main')
+  const field = () => main().querySelector('.transport-standing.guide-field-content')
+  const answering = (value: TransportRequest | null) =>
+    fakeClient({ getTransportRequest: vi.fn(async () => value) })
+
+  it.each([
+    ['activated', request({ paid: true }), copy.activated],
+    ['not on record', request({ paid: null }), copy.notProvided],
+  ])('sets the request status on the field as display type: %s', async (_, value, expected) => {
+    renderTransport({ client: answering(value) })
+    await reached('ready')
+
+    expect(field()?.querySelector('.guide-display')?.textContent).toBe(expected)
+    expect(field()?.querySelector('h2')?.textContent).toBe(copy.request)
+    expect(field()?.textContent).toContain('Jeudi 1 octobre 2026')
+  })
+
+  it('says on the field that no request was made', async () => {
+    renderTransport({ client: answering(null) })
+    await reached('ready')
+
+    expect(field()?.querySelector('.guide-display[data-sentence]')?.textContent).toBe(copy.noRequest)
+  })
+
+  it('sets the gate’s reason on the field when transport is not activated', async () => {
+    renderTransport({ client: answering(request({ paid: false })) })
+    await reached('gated')
+
+    const gate = main().querySelector('[data-gate="transport-not-activated"]')
+    expect(gate?.matches('.transport-standing.guide-field-content.guide-display[data-sentence]')).toBe(true)
+    expect(gate?.textContent).toBe(gates.transportNotActivated)
+  })
+
+  it('lays the card and the wilaya on one sheet of ruled rows', async () => {
+    renderTransport()
+    await reached('ready')
+
+    expect(main().querySelectorAll('.guide-sheet.guide-ruled > section')).toHaveLength(2)
+    expect(main().querySelector('.guide-sheet figure dl > div > dd')?.textContent).toBe(
+      'Vendredi 1 octobre 2027',
+    )
+  })
+
+  it('shows Cached through the shared Guide Map banner, the status still on the field', async () => {
+    renderTransport()
+    await reached('ready')
+    fireEvent(window, new Event('offline'))
+    await reached('cached')
+
+    expect(screen.getByRole('status').classList.contains('guide-cached')).toBe(true)
+    expect(field()?.textContent).toContain(copy.activated)
   })
 })

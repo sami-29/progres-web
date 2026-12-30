@@ -9,7 +9,7 @@ import {
 
 /**
  * The one reactive year selection the whole phone shares: synchronous in memory so mounted tabs
- * and freshly pushed academic screens read the same enrolment on their first render, and backed
+ * and freshly pushed academic screens read the same enrollment on their first render, and backed
  * by the persisted `YearSelectionStore` so a cold restart keeps the student's choice (ADR 0006).
  *
  * Implements `YearSelectionStore` so every screen loader (`accueil`, `enrollments`, `cartes`)

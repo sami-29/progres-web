@@ -11,7 +11,7 @@ import {
 } from '@progres/client'
 import { messages, type Locale } from '@progres/i18n'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LAST_ACTIVITY_KEY } from '../session/idle'
 import { LOGOUT_PATH } from '../session/webSession'
 import { LOCALE_STORAGE_KEY, PROFIL_STATES, Profil, type ProfilClient, type ProfilProps } from './Profil'
@@ -101,9 +101,20 @@ const openSignOut = () => {
   return screen.getByRole('alertdialog')
 }
 
+// Changing the language writes `lang`, `dir` and the title onto the document, which outlives the
+// rendered screen. Every test starts from, and leaves, the untouched page.
+const resetDocument = () => {
+  document.documentElement.removeAttribute('lang')
+  document.documentElement.removeAttribute('dir')
+  document.title = ''
+}
+
+beforeEach(resetDocument)
+
 afterEach(() => {
   cleanup()
   localStorage.clear()
+  resetDocument()
   vi.unstubAllGlobals()
 })
 
@@ -147,7 +158,7 @@ describe('Profil with the identity in hand', () => {
     expect([...language.options].map((option) => option.value)).toEqual(['ar', 'fr', 'en'])
   })
 
-  it('shows the establishment of the newest enrolment', async () => {
+  it('shows the establishment of the newest enrollment', async () => {
     const getEnrollments = vi.fn(async () => [
       enrollment('2024-2025', 'Ancienne école'),
       enrollment('2026-2027', 'USTHB'),
@@ -208,6 +219,66 @@ describe('Profil with the identity in hand', () => {
 
     expect(screen.getByRole('main').querySelector('[data-two-factor]')).toBeNull()
     expect(screen.getByRole('link', { name: labels().twoFactor })).toBeTruthy()
+  })
+})
+
+describe('Profil in the Guide Map', () => {
+  const main = () => screen.getByRole('main')
+
+  it('sets the name on the field in display type, inside the same identity region', async () => {
+    renderProfil()
+    await reached('ready')
+
+    const region = screen.getByRole('region', { name: 'BENTALEB Amina' })
+    const who = region.querySelector('.profil-who.guide-field-content')
+    expect(who?.querySelector('h2.guide-display')?.textContent).toBe('BENTALEB Amina')
+    expect(who?.querySelector('img')?.getAttribute('src')).toBe(PHOTO)
+  })
+
+  it('lays the details and the settings on sheets as ruled rows', async () => {
+    renderProfil()
+    await reached('ready')
+
+    const details = main().querySelector('dl.guide-sheet')
+    expect(details?.querySelectorAll(':scope > div > dt')).toHaveLength(1)
+    const rows = main().querySelectorAll('.profil-settings.guide-sheet.guide-ruled > p')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]?.querySelector('a')?.getAttribute('href')).toBe('/fr/deux-facteurs')
+    expect(rows[1]?.querySelector('select')?.getAttribute('id')).toBe('profil-language')
+  })
+
+  it('reserves the field and both sheets while it loads', async () => {
+    const pending = deferred<Student>()
+    renderProfil({ client: fakeClient({ getStudent: vi.fn(() => pending.promise) }) })
+    await waitFor(() => expect(main().querySelector('.guide-skeleton-field')).not.toBeNull())
+
+    const sheets = main().querySelectorAll('.screen-loading-rows')
+    expect([...sheets].map((sheet) => sheet.children.length)).toEqual([1, 2])
+    expect(screen.getAllByRole('status')).toHaveLength(1)
+  })
+
+  it('shows Error and Cached through the shared Guide Map views', async () => {
+    const failing = renderProfil({
+      client: fakeClient({
+        getStudent: vi.fn(async () => Promise.reject(new UpstreamError(500))),
+      }),
+    })
+    await reached('error')
+    expect(screen.getByRole('alert').closest('.state-view')).not.toBeNull()
+    failing.unmount()
+
+    renderProfil()
+    await reached('ready')
+    fireEvent(window, new Event('offline'))
+    await reached('cached')
+    expect(screen.getByRole('status').classList.contains('guide-cached')).toBe(true)
+  })
+
+  it('asks to sign out on a sheet', async () => {
+    renderProfil()
+    await reached('ready')
+
+    expect(openSignOut().classList.contains('guide-sheet')).toBe(true)
   })
 })
 

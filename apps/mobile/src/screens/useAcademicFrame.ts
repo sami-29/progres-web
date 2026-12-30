@@ -15,7 +15,7 @@ import { cachedStudent } from '../cache/savedCopy'
 import {
   academicFrameOf,
   frameQuery,
-  noEnrolmentFrame,
+  noEnrollmentFrame,
   noStudentKey,
   onlineFrom,
   queryPart,
@@ -45,18 +45,20 @@ export interface AcademicFrameState {
   readonly session: SessionState
   /** Offline when a read could not reach MESRS; React Native ships no connectivity API. */
   readonly online: boolean
-  /** The enrolment and current-year reads, as the state a screen reports before its own data. */
+  /** The enrollment and current-year reads, as the state a screen reports before its own data. */
   readonly context: ScreenQueryResult<true>
-  /** Reads the enrolment and the current year again: the Error state's one retry. */
+  /** Reads the enrollment and the current year again: the Error state's one retry. */
   readonly refresh: () => void
   readonly currentYearCode: string | null
+  /** When the oldest of those two reads was answered; `null` while either has no answer held. */
+  readonly heldAt: number | null
   /** Writes the persisted year selection; every academic key is built from it. */
   readonly select: (entry: YearEntry) => void
 }
 
 /**
- * The enrolment, the year and the session every pushed academic screen reads. On a live session
- * the enrolments and the current year are fetched (Slow tier); in a Saved copy the very same
+ * The enrollment, the year and the session every pushed academic screen reads. On a live session
+ * the enrollments and the current year are fetched (Slow tier); in a Saved copy the very same
  * queries are disabled and answer from the hydrated cache, so a signed-out phone sends nothing.
  */
 export function useAcademicFrame(client: ProgresClient, locale: Locale): AcademicFrameState {
@@ -93,7 +95,7 @@ export function useAcademicFrame(client: ProgresClient, locale: Locale): Academi
 
   const currentYearCode = year.data?.code ?? null
   const frame = useMemo(() => {
-    if (student === null) return noEnrolmentFrame(null)
+    if (student === null) return noEnrollmentFrame(null)
     return academicFrameOf({
       uuid: student,
       enrollments: enrollments.data ?? [],
@@ -128,6 +130,10 @@ export function useAcademicFrame(client: ProgresClient, locale: Locale): Academi
       void year.refetch()
     },
     currentYearCode,
+    heldAt:
+      enrollments.data === undefined || year.data === undefined
+        ? null
+        : Math.min(enrollments.dataUpdatedAt, year.dataUpdatedAt),
     select,
   }
 }

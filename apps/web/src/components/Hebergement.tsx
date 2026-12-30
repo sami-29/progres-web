@@ -4,7 +4,7 @@ import {
 } from '@progres/client'
 import { type Locale } from '@progres/i18n'
 import { messages } from '../copy'
-import type { YearSelectionStore } from '@progres/hooks/selection'
+import { forYear, type YearSelectionStore } from '@progres/hooks/selection'
 import type { ComponentChildren } from 'preact'
 import { href } from '../routes'
 import type { CguClient } from './CguGate'
@@ -16,7 +16,7 @@ import {
 } from './AcademicScreen'
 import { SCREEN_CLASS } from './ScreenFrame'
 
-/** Read-only, with no action: the contract's set plus the no-enrolment gate. */
+/** Read-only, with no action: the contract's set plus the no-enrollment gate. */
 export const HEBERGEMENT_STATES = [
   'loading',
   'empty',
@@ -44,21 +44,6 @@ export interface HebergementProps {
   readonly onLeave?: (href: string) => void
 }
 
-/** `2026/2027` and `2026-2027` name the same year; compare the digits only. */
-const yearDigits = (year: string): string => year.replace(/\D/gu, '')
-
-/**
- * The selected year's entries. MESRS lists every year in one answer; a row with no year cannot be
- * attributed to another one, so it stays rather than vanish.
- */
-export const forYear = (
-  rows: readonly Accommodation[],
-  yearCode: string | null,
-): readonly Accommodation[] =>
-  yearCode === null
-    ? rows
-    : rows.filter((row) => row.year === null || yearDigits(row.year) === yearDigits(yearCode))
-
 /**
  * Hébergement: the residence record of the selected year as MESRS holds it. The renewal POST is out of scope
  * (spec #25, Excluded), so the screen offers no action at all.
@@ -68,23 +53,32 @@ export function Hebergement(props: HebergementProps) {
   const copy = messages[locale].hebergement
   const figure = (value: string | null): string => value ?? copy.notProvided
 
+  const facts = (row: Accommodation): readonly (readonly [string, string | null])[] => [
+    [copy.year, row.year],
+    [copy.provider, row.provider],
+    [copy.residence, row.residence],
+    [copy.pavilion, row.pavilion],
+  ]
+
   const record = (row: Accommodation, index: number): ComponentChildren => (
-    <li key={index} data-record={index}>
-      <dl>
-        <dt>{copy.year}</dt>
-        <dd>{figure(row.year)}</dd>
-        <dt>{copy.provider}</dt>
-        <dd>{figure(row.provider)}</dd>
-        <dt>{copy.residence}</dt>
-        <dd>{figure(row.residence)}</dd>
-        <dt>{copy.pavilion}</dt>
-        <dd>{figure(row.pavilion)}</dd>
+    <li key={index} class="guide-sheet" data-record={index}>
+      <dl class="guide-ruled">
+        {facts(row).map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{figure(value)}</dd>
+          </div>
+        ))}
       </dl>
     </li>
   )
 
+  // MESRS sends no request status for accommodation, so the field says only that a record exists.
   const body = (rows: readonly Accommodation[], _state: unknown): ComponentChildren => (
-    <ul>{rows.map(record)}</ul>
+    <div class="hebergement-body">
+      <p class="hebergement-standing guide-field-content guide-display">{copy.onRecord}</p>
+      <ul>{rows.map(record)}</ul>
+    </div>
   )
 
   return (

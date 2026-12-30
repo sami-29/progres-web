@@ -10,7 +10,7 @@ import {
 import { LOCALES, messages } from '@progres/i18n'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact'
 import { renderToString } from 'preact-render-to-string'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { YEAR_SELECTION_STORAGE_KEY } from '@progres/hooks/selection'
 import { LAST_ACTIVITY_KEY } from '../session/idle'
 import { REMEMBERED_MATRICULE_KEY, STAY_SIGNED_IN_KEY } from '../session/rememberedMatricule'
@@ -23,6 +23,7 @@ import { LOGOUT_PATH, LOGOUT_PENDING_KEY } from '../session/webSession'
 import { signInCss } from '../styles/theme'
 import {
   LOGOUT_WAIT_LIMIT_MS,
+  SOURCE_URL,
   SignIn,
   signInClasses,
   type SignInClient,
@@ -133,15 +134,36 @@ const matriculeField = () => screen.getByLabelText(labels('fr').matricule) as HT
 /** Set by a test that blocks the `localStorage` property; put back before anything reads it. */
 let restoreLocalStorage: (() => void) | null = null
 
+// A sign-in that stays signed in marks the tab's session (`progres.silent-sign-in`), and a mark
+// less than five minutes old stops the next silent sign-in. It must not outlive its test, or
+// whichever test runs after it under a shuffled order finds the silent path closed.
+beforeEach(() => {
+  sessionStorage.clear()
+})
+
 afterEach(() => {
   cleanup()
   restoreLocalStorage?.()
   restoreLocalStorage = null
   localStorage.clear()
+  sessionStorage.clear()
   vi.unstubAllGlobals()
 })
 
 describe('SignIn', () => {
+  it('offers the source code to anyone deciding whether to type a password', () => {
+    for (const locale of LOCALES) {
+      const { unmount } = renderScreen({ locale })
+      const link = screen.getByRole('link', { name: labels(locale).source }) as HTMLAnchorElement
+
+      expect(link.getAttribute('href')).toBe(SOURCE_URL)
+      // A password page sends the reader away on purpose: the new tab must not reach this one.
+      expect(link.getAttribute('target')).toBe('_blank')
+      expect(link.getAttribute('rel')).toBe('noopener noreferrer')
+      unmount()
+    }
+  })
+
   it('retries a logout the previous page could not deliver', async () => {
     localStorage.setItem(LOGOUT_PENDING_KEY, '1')
     const fetch = vi.fn(async () => new Response(null, { status: 204 }))
@@ -797,7 +819,11 @@ describe('SignIn', () => {
 
   it('offers no forgotten-password link and no biometric prompt', () => {
     const { container } = renderScreen()
-    expect(container.querySelector('main a')).toBeNull()
+    // The source-code link is the one way off this screen, and it never leads to a recovery
+    // flow the app cannot actually run: recovery is not a thing MESRS offers the app.
+    expect([...container.querySelectorAll('main a')].map((link) => link.getAttribute('href'))).toEqual([
+      SOURCE_URL,
+    ])
     expect(screen.queryByText(/oubli/i)).toBeNull()
     expect(screen.queryByText(/biom/i)).toBeNull()
   })
@@ -1376,6 +1402,18 @@ describe('a Connexion page the browser restores from its back/forward cache', ()
 
     await waitFor(() => expect(matriculeField().value).toBe(''))
     expect(rememberBox().checked).toBe(false)
+  })
+
+  it.each([
+    ['fr', 'passent par Cloudflare et par le serveur de ce site', /uniquement vers/],
+    ['en', 'passes through Cloudflare and this site', /goes only to/],
+    ['ar', 'عبر Cloudflare وخادم هذا الموقع', /progres\.mesrs\.dz فقط/],
+  ] as const)('says a login crosses Cloudflare and the site server, in %s', (locale, path, directClaim) => {
+    render(<SignIn locale={locale} client={fakeClient()} />)
+    const notice = screen.getByRole('main').querySelector(`.${signInClasses.privacy}`)?.textContent
+    expect(notice).toContain(path)
+    expect(notice).toContain('progres.mesrs.dz')
+    expect(notice).not.toMatch(directClaim)
   })
 
   it('starts with consent unchecked and refuses a real login until it is checked', async () => {

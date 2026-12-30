@@ -18,7 +18,7 @@ import {
 } from './AcademicScreen'
 import { SCREEN_CLASS } from './ScreenFrame'
 
-/** Four segments read on entry; the contract's set plus the no-enrolment gate. */
+/** Four segments read on entry; the contract's set plus the no-enrollment gate. */
 export const SITUATION_STATES = [
   'loading',
   'empty',
@@ -91,7 +91,11 @@ export function SituationAdministrative(props: SituationAdministrativeProps) {
 
   const body = (data: SituationData): ComponentChildren => (
     <div data-dia-id={data.scope.diaId}>
-      <ul>
+      <div class="situation-standing guide-field-content">
+        <p>{copy.title}</p>
+        <p class="guide-display">{copy.onRecord}</p>
+      </div>
+      <ul class="guide-sheet guide-ruled">
         {data.withEntries.map((key) => (
           <li key={key}>
             <button

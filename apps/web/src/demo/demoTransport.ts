@@ -11,6 +11,7 @@ import {
 import { createStudentKeys } from '@progres/hooks'
 import { browserStorage } from '../session/browserStorage'
 import { setDemoMode } from '../session/demoFlag'
+import { DEMO_LATEST_PERIOD } from './demoFacts'
 import { LAST_ACTIVITY_KEY, recordActivity } from '../session/idle'
 import { webQueryCache } from '../session/queryCache'
 
@@ -313,11 +314,11 @@ const PERIOD_REPORTS_L2 = [
   },
   {
     id: 32,
-    periodeLibelleFr: 'Semestre 4',
-    periodeLibelleAr: 'السداسي الرابع',
+    periodeLibelleFr: DEMO_LATEST_PERIOD.fr,
+    periodeLibelleAr: DEMO_LATEST_PERIOD.ar,
     niveauLibelleLongLt: 'Licence 2',
     niveauLibelleLongAr: 'السنة الثانية ليسانس',
-    moyenneSemestre: 11.78,
+    moyenneSemestre: DEMO_LATEST_PERIOD.average,
     creditAcquis: 30,
     bilanUes: [
       {
@@ -687,17 +688,17 @@ export async function seedDemoCache(): Promise<void> {
   cache.queryClient.setQueryData(keys.currentYear(), currentYear)
   cache.queryClient.setQueryData(keys.profile(), profile)
   cache.queryClient.setQueryData(keys.photo(), photo)
-  // Hébergement keeps the selected year's rows under the enrolment's key, so seed the same.
+  // Hébergement keeps the selected year's rows under the enrollment's key, so seed the same.
   cache.queryClient.setQueryData(
     keys.accommodation(DEMO_DIA_CURRENT),
     accommodation.filter((row) => row.year === currentYear?.code),
   )
-  cache.queryClient.setQueryData(keys.transport(DEMO_DIA_CURRENT), transport)
+  cache.queryClient.setQueryData(keys.transportFacts(DEMO_DIA_CURRENT), transport)
   await cache.flush()
 }
 
 /**
- * The Transport screen's whole entry for the current enrolment. Transport reads this key back
+ * The Transport screen's whole entry for the current enrollment. Transport reads this key back
  * as its data, so the seed carries every field it reads, not only the card Cartes needs.
  */
 export async function demoTransportData(

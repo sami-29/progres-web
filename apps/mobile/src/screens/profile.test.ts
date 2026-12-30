@@ -70,7 +70,7 @@ const live = (options: {
 }
 
 describe('Profil identity', () => {
-  it('shows the name, the photo and the newest enrolment’s establishment', async () => {
+  it('shows the name, the photo and the newest enrollment’s establishment', async () => {
     const controller = live({})
 
     await controller.load()
@@ -108,6 +108,53 @@ describe('Profil identity', () => {
     const model = controller.model()
     expect(model.twoFactor.label).toBe(messages.fr.profil.twoFactor)
     expect(model.twoFactor.available).toBe(false)
+  })
+
+  it('says whether two-factor is on, as the web does', async () => {
+    const asked: string[] = []
+    const on = createProfileController({
+      client: profileClient({
+        getMfaStatus: async (username: string) => {
+          asked.push(username)
+          return true
+        },
+      }).client,
+      uuid: UUID,
+      username: 'Amina',
+      session: 'live',
+      queryClient: createQueryClient(),
+      language: language(),
+      signOut: async () => undefined,
+      now: () => NOW,
+    })
+    await on.load()
+
+    expect(asked).toEqual(['Amina'])
+    expect(on.model().twoFactor.status).toBe('Activée')
+  })
+
+  it('says two-factor is off, and says nothing when MESRS does not answer', async () => {
+    const controllerWith = (getMfaStatus: (username: string) => Promise<boolean>) =>
+      createProfileController({
+        client: profileClient({ getMfaStatus }).client,
+        uuid: UUID,
+        username: 'Amina',
+        session: 'live',
+        queryClient: createQueryClient(),
+        language: language(),
+        signOut: async () => undefined,
+        now: () => NOW,
+      })
+    const off = controllerWith(async () => false)
+    await off.load()
+    expect(off.model().twoFactor.status).toBe('Désactivée')
+
+    const silent = controllerWith(async () => {
+      throw new Error('mfa is down')
+    })
+    await silent.load()
+    expect(silent.model().state).toBe('ready')
+    expect(silent.model().twoFactor.status).toBeNull()
   })
 
   it('names an empty profile and an absent establishment', async () => {

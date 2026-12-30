@@ -64,8 +64,8 @@ export interface Enrollment {
 }
 
 /**
- * One pedagogical group of an enrolment. Mes inscriptions shows the group and the section of
- * each enrolment; no screen of its own (inventory, "Dropped and merged").
+ * One pedagogical group of an enrollment. Mes inscriptions shows the group and the section of
+ * each enrollment; no screen of its own (inventory, "Dropped and merged").
  */
 export interface Group {
   readonly id: number | null

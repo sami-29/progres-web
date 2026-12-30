@@ -12,24 +12,18 @@ export const SW_URL = '/sw.js'
 /** The one message the worker answers: the student accepted the update. */
 export const UPDATE_ACTION = 'SKIP_WAITING'
 
-/** Asks a waiting worker which version it is; it answers over the transferred port. */
-export const VERSION_REQUEST = 'VERSION'
-
-/** Where the version the student postponed is remembered, across pages and reloads. */
-export const DISMISSED_KEY = 'progres.update-dismissed'
-
-/** A worker that never answers must not keep the prompt away. */
-const VERSION_TIMEOUT_MS = 1000
+/** What counts as the student starting to use the page: after it, nothing reloads by itself. */
+const FIRST_USE_EVENTS = ['pointerdown', 'keydown', 'input'] as const
 
 /** The slice of `ServiceWorker` the prompt needs, injectable in a test. */
 export interface UpdatePromptWorker {
   readonly state: string
   addEventListener(type: 'statechange', listener: () => void): void
   removeEventListener(type: 'statechange', listener: () => void): void
-  postMessage(message: unknown, transfer?: Transferable[]): void
+  postMessage(message: unknown): void
 }
 
-/** The slice of `Storage` that remembers which version the student postponed. */
+/** The slice of `Storage` that holds the Demo mode flag. */
 export interface UpdatePromptStorage {
   getItem(key: string): string | null
   setItem(key: string, value: string): void
@@ -66,32 +60,6 @@ const browserContainer = (): UpdatePromptContainer | null => {
   return (navigator as Navigator & { serviceWorker?: UpdatePromptContainer }).serviceWorker ?? null
 }
 
-/** The waiting worker's version, or `null` when it cannot say. */
-const readVersion = (worker: UpdatePromptWorker): Promise<string | null> =>
-  new Promise((resolve) => {
-    if (typeof MessageChannel === 'undefined') {
-      resolve(null)
-      return
-    }
-    const channel = new MessageChannel()
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const finish = (version: string | null): void => {
-      clearTimeout(timer)
-      channel.port1.close()
-      resolve(version)
-    }
-    timer = setTimeout(() => finish(null), VERSION_TIMEOUT_MS)
-    channel.port1.onmessage = (event: MessageEvent) => {
-      const version = (event.data as { version?: unknown } | null)?.version
-      finish(typeof version === 'string' ? version : null)
-    }
-    try {
-      worker.postMessage({ type: VERSION_REQUEST }, [channel.port2])
-    } catch {
-      finish(null)
-    }
-  })
-
 const browserReload = (): void => {
   window.location.reload()
 }
@@ -99,10 +67,14 @@ const browserReload = (): void => {
 /**
  * The update prompt is a shell state, mounted once in `Shell.astro` on every prerendered screen
  * (inventory, platform differences; spec #25 "Service worker and updates"). It registers the
- * worker, notices a version that finished installing next to a live one, and offers to reload.
+ * worker and moves the page to a newer version without ever changing a screen in use:
  *
- * It never calls `skipWaiting` itself: only the student's action posts `SKIP_WAITING`, and the
- * page reloads once the new worker takes control — never under the student on its own.
+ * - a version already waiting when a page opens is applied at once, before the student has
+ *   pointed, typed or tapped: the page reloads into it a moment after it first painted;
+ * - a version that finishes installing while the student is using the page is offered instead,
+ *   and "Plus tard" hides the offer on this page only. The next page they open applies it.
+ *
+ * Either way the page posts `SKIP_WAITING` and reloads once the new worker takes control.
  */
 export function UpdatePrompt({ locale, container, reload, storage }: UpdatePromptProps) {
   const catalog = messages[locale]
@@ -115,7 +87,6 @@ export function UpdatePrompt({ locale, container, reload, storage }: UpdatePromp
   const store = storage === undefined ? browserStorage() : storage
   /** The worker waiting for the student's answer, and whether they have given it. */
   const waiting = useRef<UpdatePromptWorker | null>(null)
-  const waitingVersion = useRef<string | null>(null)
   const accepted = useRef(false)
 
   useEffect(() => {
@@ -129,22 +100,23 @@ export function UpdatePrompt({ locale, container, reload, storage }: UpdatePromp
     let watched: UpdatePromptWorker | null = null
     let onStateChange: (() => void) | null = null
 
-    /** Offers a waiting worker unless the student already said "Plus tard" to this version. */
+    /** Until the student acts, a waiting version may replace this page without being asked. */
+    let untouched = true
+    const touched = (): void => {
+      untouched = false
+    }
+    const target = typeof window === 'undefined' ? null : window
+    for (const type of FIRST_USE_EVENTS) target?.addEventListener(type, touched, { capture: true, once: true })
+
+    const take = (worker: UpdatePromptWorker): void => {
+      accepted.current = true
+      worker.postMessage({ type: UPDATE_ACTION })
+    }
+
     const offer = (worker: UpdatePromptWorker): void => {
       waiting.current = worker
-      void readVersion(worker).then((version) => {
-        if (cancelled || waiting.current !== worker) return
-        waitingVersion.current = version
-        let postponed: string | null = null
-        try {
-          postponed = store?.getItem(DISMISSED_KEY) ?? null
-        } catch {
-          // Blocked storage: nothing was remembered.
-        }
-        if (version !== null && version === postponed) return
-        setDismissed(false)
-        setReady(true)
-      })
+      setDismissed(false)
+      setReady(true)
     }
 
     const watch = (worker: UpdatePromptWorker | null): void => {
@@ -164,7 +136,7 @@ export function UpdatePrompt({ locale, container, reload, storage }: UpdatePromp
     }
 
     const onControllerChange = (): void => {
-      // The new worker only takes over after the student accepted, so this is the safe reload.
+      // The new worker only takes over after the page asked for it, so this is the safe reload.
       if (accepted.current) (reload ?? browserReload)()
     }
 
@@ -176,7 +148,8 @@ export function UpdatePrompt({ locale, container, reload, storage }: UpdatePromp
         registration = found
         found.addEventListener('updatefound', onUpdateFound)
         if (found.waiting !== null && active.controller) {
-          offer(found.waiting)
+          if (untouched) take(found.waiting)
+          else offer(found.waiting)
         }
         watch(found.installing)
       })
@@ -186,6 +159,7 @@ export function UpdatePrompt({ locale, container, reload, storage }: UpdatePromp
 
     return () => {
       cancelled = true
+      for (const type of FIRST_USE_EVENTS) target?.removeEventListener(type, touched, { capture: true })
       active.removeEventListener('controllerchange', onControllerChange)
       registration?.removeEventListener('updatefound', onUpdateFound)
       if (watched !== null && onStateChange !== null) {
@@ -209,14 +183,6 @@ export function UpdatePrompt({ locale, container, reload, storage }: UpdatePromp
   if (!showUpdate && !demo) return null
 
   const postpone = (): void => {
-    const version = waitingVersion.current
-    if (version !== null) {
-      try {
-        store?.setItem(DISMISSED_KEY, version)
-      } catch {
-        // Blocked storage: the prompt only stays hidden on this page.
-      }
-    }
     setDismissed(true)
   }
 

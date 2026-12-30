@@ -1,8 +1,9 @@
 import { readFileSync, readdirSync } from 'node:fs'
+import { guideColours, guideFieldModules, guideModules, guideTints, printedCardInk } from '@progres/guide-map'
 import { describe, expect, it } from 'vitest'
-import { MODULE_HUES } from '../components/moduleColour'
+import { MODULE_HUES } from '@progres/hooks/grades'
 import * as theme from './theme'
-import { baseCss, compactCss, releveCss, signInCss, printCardCss, themes } from './theme'
+import { baseCss, compactCss, releveCss, signInCss, printCardCss } from './theme'
 
 /** Every stylesheet the theme module exports, by its export name. */
 const sheets = Object.entries(theme).filter(
@@ -42,7 +43,7 @@ const luminance = (hex: string): number => {
   const full = digits.length === 3 ? [...digits].map((digit) => digit + digit).join('') : digits
   const [red, green, blue] = [0, 2, 4]
     .map((offset) => Number.parseInt(full.slice(offset, offset + 2), 16) / 255)
-    .map((channel) => (channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4))
+    .map((channel) => (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4))
   return 0.2126 * (red ?? 0) + 0.7152 * (green ?? 0) + 0.0722 * (blue ?? 0)
 }
 
@@ -51,138 +52,136 @@ const contrast = (first: string, second: string): number => {
   return ((light ?? 0) + 0.05) / ((dark ?? 0) + 0.05)
 }
 
+const mix = (colour: string, surface: string, share: number): string =>
+  '#' +
+  [1, 3, 5]
+    .map((offset) => {
+      const channel = Number.parseInt(colour.slice(offset, offset + 2), 16)
+      const base = Number.parseInt(surface.slice(offset, offset + 2), 16)
+      return Math.round(channel * share + base * (1 - share))
+        .toString(16)
+        .padStart(2, '0')
+    })
+    .join('')
+
 /** One token per hue of the module colour key, numbered from 1 as `moduleHue` answers. */
 const MODULE_TOKENS = Array.from({ length: MODULE_HUES }, (_, index) => `module-${index + 1}`)
 
-/** The token every screen paints with; light and dark must both define each one. */
-const WORLD_TOKENS = [
-  'ground',
-  'surface',
-  'ink',
-  'secondary',
-  'rule',
-  'control-border',
-  'action',
-  'action-hover',
-  'on-action',
-  'selection',
-  'disabled',
-  'locator',
-  'locator-ink',
-  'exam',
-  'exam-ink',
-  'exam-accent',
-  'error',
-  'error-ink',
-  'error-rule',
-  'focus',
-  'glass-frame',
-  'glass-light',
-  'glass-dark',
-  'pass',
-  'fail',
-  ...MODULE_TOKENS,
-]
+type GuideColour = keyof typeof guideColours.light
 
-/** Text set in the first token on a ground of the second, anywhere in the app. */
-const TEXT_PAIRS: [string, string][] = [
+const GUIDE_TEXT_PAIRS = [
   ['ink', 'ground'],
   ['ink', 'surface'],
+  ['ink', 'land'],
   ['ink', 'locator'],
-  ['ink', 'disabled'],
   ['ink', 'selection'],
-  ['ink', 'exam'],
-  ['ink', 'exam-accent'],
   ['ink', 'error'],
   ['secondary', 'ground'],
   ['secondary', 'surface'],
   ['secondary', 'locator'],
-  ['secondary', 'disabled'],
   ['secondary', 'selection'],
-  ['action', 'ground'],
-  ['action', 'surface'],
+  ['secondary', 'error'],
+  ['secondary', 'disabled'],
+  ['ground', 'ink'],
   ['on-action', 'action'],
   ['on-action', 'action-hover'],
   ['locator-ink', 'locator'],
   ['locator-ink', 'surface'],
-  ['locator-ink', 'ground'],
   ['locator-ink', 'selection'],
-  ['exam-ink', 'exam'],
-  ['exam-ink', 'exam-accent'],
   ['error-ink', 'error'],
   ['error-ink', 'surface'],
-  ['error-ink', 'ground'],
-  ['pass', 'ground'],
-  ['pass', 'surface'],
-  ['fail', 'ground'],
-  ['fail', 'surface'],
-  // A module's hue marks its rows and may set its name, so it is held to text contrast.
-  ...MODULE_TOKENS.flatMap((token): [string, string][] => [
-    [token, 'ground'],
-    [token, 'surface'],
-  ]),
-]
+  ['on-bar', 'bar'],
+  ['land-bright', 'bar'],
+  ['coral', 'bar'],
+  ['on-bright', 'land-bright'],
+  ['on-bright', 'sun'],
+  ['on-bright', 'coral'],
+  ['on-bright', 'pond'],
+  ['on-bright', 'lilac'],
+] as const satisfies readonly (readonly [GuideColour, GuideColour])[]
 
-/** Boundaries and indicators that identify a control: WCAG 1.4.11 asks 3:1 of each. */
-const UI_PAIRS: [string, string][] = [
-  ['control-border', 'ground'],
-  ['control-border', 'surface'],
-  ['focus', 'ground'],
-  ['focus', 'surface'],
-  ['focus', 'locator'],
-  ['action', 'ground'],
-  ['action', 'locator'],
-  // A module's dot sits on a timetable row, and on the locator tint of the class in progress.
-  ...MODULE_TOKENS.map((token): [string, string] => [token, 'locator']),
-]
+describe('the shared Guide Map palette', () => {
+  it.each(['light', 'dark'] as const)('paints the shared palette in %s', (mode) => {
+    const css = mode === 'light' ? baseCss : blockAfter(baseCss, '@media (prefers-color-scheme:dark)')
+    const root = rules(css).find(({ selector }) => selector === ':root')
+    const field = rules(css).find(({ selector }) => selector === '.guide-field-content')
 
-const OLD_TOKENS = ['page', 'green', 'gold', 'cream', 'alert', 'alert-tint', 'card-ring', 'skeleton', 'skeleton-strong']
-
-describe('the Campus Reading Room tokens', () => {
-  it('defines the same tokens for light and dark', () => {
-    expect(Object.keys(themes.light).sort()).toEqual([...WORLD_TOKENS].sort())
-    expect(Object.keys(themes.dark).sort()).toEqual([...WORLD_TOKENS].sort())
-    for (const value of [...Object.values(themes.light), ...Object.values(themes.dark)]) {
-      expect(value).toMatch(/^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/)
-    }
+    expect(root?.body).toContain(`color-scheme:${mode}`)
+    expect(Object.fromEntries(declarations(root?.body ?? ''))).toMatchObject(
+      Object.fromEntries(
+        Object.entries({ ...guideColours[mode], ...guideModules[mode] }).map(([name, value]) => [
+          `--${name}`,
+          value,
+        ]),
+      ),
+    )
+    expect(Object.fromEntries(declarations(field?.body ?? ''))).toEqual(
+      Object.fromEntries(
+        Object.entries(guideFieldModules[mode]).map(([name, value]) => [`--${name}`, value]),
+      ),
+    )
   })
 
+  it.each(['light', 'dark'] as const)('meets WCAG AA for text in %s', (mode) => {
+    const palette = guideColours[mode]
+    for (const [text, background] of GUIDE_TEXT_PAIRS) {
+      expect(
+        contrast(palette[text], palette[background]),
+        `${text} on ${background}`,
+      ).toBeGreaterThanOrEqual(4.5)
+    }
+    for (const [name, colour] of Object.entries(guideFieldModules[mode])) {
+      expect(contrast(colour, palette.land), `${name} on land`).toBeGreaterThanOrEqual(4.5)
+    }
+    const current = mix(palette.land, palette.surface, guideTints.current / 100)
+    const next = mix(palette.lilac, palette.surface, guideTints.next[mode] / 100)
+    const fail = mix(palette.coral, palette.surface, guideTints.fail / 100)
+    for (const [name, colour] of Object.entries({
+      ink: palette.ink,
+      secondary: palette.secondary,
+    })) {
+      expect(contrast(colour, current), `${name} on the current class`).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(colour, next), `${name} on the next class`).toBeGreaterThanOrEqual(4.5)
+    }
+    expect(contrast(palette.ink, fail), 'ink on a failing mark').toBeGreaterThanOrEqual(4.5)
+  })
+})
+
+const OLD_TOKENS = [
+  'exam',
+  'exam-ink',
+  'exam-accent',
+  'page',
+  'green',
+  'gold',
+  'cream',
+  'alert',
+  'alert-tint',
+  'card-ring',
+  'skeleton',
+  'skeleton-strong',
+  'pass',
+  'fail',
+]
+
+describe('the Guide Map tokens', () => {
   it('paints light by default and dark from the system preference, with no toggle', () => {
-    const root = rules(baseCss).find((rule) => rule.selector === ':root')
-    expect(root?.body).toContain('color-scheme:light')
-    const light = declarations(root?.body ?? '')
-    for (const [name, value] of Object.entries(themes.light)) {
-      expect(light.get(`--${name}`), name).toBe(value)
-    }
-
-    const dark = blockAfter(baseCss, '@media (prefers-color-scheme:dark)')
-    expect(dark).toContain(':root{color-scheme:dark;')
-    const darkValues = declarations(dark)
-    for (const [name, value] of Object.entries(themes.dark)) {
-      expect(darkValues.get(`--${name}`), name).toBe(value)
-    }
-
+    expect(blockAfter(baseCss, '@media (prefers-color-scheme:dark)')).toContain(':root{color-scheme:dark;')
     for (const [name, css] of sheets) {
-      expect(css, name).not.toMatch(/data-theme|prefers-color-scheme:\s*light/)
+      expect(css, name).not.toMatch(/data-theme|data-world|prefers-color-scheme:\s*light/)
     }
-    expect(shellSource).not.toMatch(/data-theme|color-scheme|localStorage/)
+    expect(shellSource).not.toMatch(/data-theme|data-world|color-scheme|localStorage/)
   })
 
-  for (const mode of ['light', 'dark'] as const) {
-    it(`keeps every text pair at WCAG AA in ${mode}`, () => {
-      const palette: Record<string, string> = themes[mode]
-      for (const [text, ground] of TEXT_PAIRS) {
-        const ratio = contrast(palette[text] ?? '#000', palette[ground] ?? '#000')
-        expect(ratio, `${text} on ${ground}`).toBeGreaterThanOrEqual(4.5)
-      }
-      for (const [indicator, ground] of UI_PAIRS) {
-        const ratio = contrast(palette[indicator] ?? '#000', palette[ground] ?? '#000')
-        expect(ratio, `${indicator} against ${ground}`).toBeGreaterThanOrEqual(3)
-      }
-    })
-  }
+  it('sets every page in the self-hosted pair and loads no other web font', () => {
+    expect(rules(baseCss).find(({ selector }) => selector === 'body')?.body).toContain(
+      'font-family:var(--display)',
+    )
+    for (const [name, css] of sheets) expect(css, name).not.toMatch(/Cairo|fonts\.googleapis/)
+    expect(shellSource).not.toMatch(/Cairo|fonts\.(?:googleapis|gstatic)/)
+  })
 
-  it('resolves every custom property a stylesheet reads, and none of the old world', () => {
+  it('resolves every custom property a stylesheet reads, and none of an old palette', () => {
     const declared = new Set(
       sheets.flatMap(([, css]) => [...css.matchAll(/(--[\w-]+)\s*:/g)].map((match) => match[1])),
     )
@@ -201,8 +200,8 @@ describe('the Campus Reading Room tokens', () => {
     for (const [name, css] of sheets) {
       if (name === 'printCardCss') continue
       for (const rule of rules(css)) {
-        // The partition is a picture of glass, and the crest needs its white backing in dark.
-        if (/\.partition|\.wordmark img/.test(rule.selector)) continue
+        // The crest needs its white backing in dark.
+        if (/\.wordmark img/.test(rule.selector)) continue
         for (const declaration of rule.body.split(';')) {
           const [property, value = ''] = declaration.split(/:(.*)/s)
           if (property === undefined || !/^(?:color|background(?:-color)?)$/.test(property.trim())) {
@@ -214,16 +213,7 @@ describe('the Campus Reading Room tokens', () => {
     }
   })
 
-  it('reserves the exam amber for the next exam', () => {
-    for (const [name, css] of sheets) {
-      for (const rule of rules(css)) {
-        if (!/var\(--exam/.test(rule.body)) continue
-        expect(rule.selector, name).toMatch(/exam|countdown/)
-      }
-    }
-  })
-
-  it('keeps amber out of the module palette, and pass and fail apart from every module', () => {
+  it('keeps every module hue apart from the coral of an exam and the green of a pass', () => {
     const hue = (hex: string): number => {
       const [red, green, blue] = [1, 3, 5].map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16) / 255)
       const max = Math.max(red ?? 0, green ?? 0, blue ?? 0)
@@ -243,18 +233,14 @@ describe('the Campus Reading Room tokens', () => {
       return Math.min(apart, 360 - apart)
     }
     for (const mode of ['light', 'dark'] as const) {
-      const palette: Record<string, string> = themes[mode]
-      const amber = hue(palette['exam-ink'] ?? '#000')
+      const palette = guideColours[mode]
+      const modules: Record<string, string> = guideModules[mode]
       for (const token of MODULE_TOKENS) {
-        const own = hue(palette[token] ?? '#000')
-        // Amber, orange and yellow sit between red and green; the next exam owns them alone.
-        expect(own >= 15 && own <= 75, `${mode} ${token} is amber (${own})`).toBe(false)
-        expect(distance(own, amber), `${mode} ${token} against the exam amber`).toBeGreaterThan(45)
-        for (const result of ['pass', 'fail']) {
-          expect(
-            distance(own, hue(palette[result] ?? '#000')),
-            `${mode} ${token} against ${result}`,
-          ).toBeGreaterThan(20)
+        const own = hue(modules[token] ?? '#000')
+        // Orange and yellow sit between coral and green; the exams and the sun own them.
+        expect(own >= 15 && own <= 75, `${mode} ${token} is warm (${own})`).toBe(false)
+        for (const accent of ['coral', 'land-bright', 'sun'] as const) {
+          expect(distance(own, hue(palette[accent])), `${mode} ${token} against ${accent}`).toBeGreaterThan(45)
         }
       }
     }
@@ -269,6 +255,16 @@ describe('the Campus Reading Room tokens', () => {
       expect(compactCss(checked), name).not.toMatch(physical)
     }
   })
+
+  it('tucks a block corner with logical radii, so no Arabic rule redraws the corners', () => {
+    for (const [name, css] of sheets) {
+      expect(compactCss(css), name).not.toMatch(/border-(?:top|bottom)-(?:left|right)-radius/)
+      const redrawn = rules(css).filter(
+        ({ selector, body }) => selector.includes('[dir="rtl"]') && /border(?:-[\w-]+)?-radius/.test(body),
+      )
+      expect(redrawn.map(({ selector }) => selector), name).toEqual([])
+    }
+  })
 })
 
 describe('the student card', () => {
@@ -276,7 +272,10 @@ describe('the student card', () => {
     const card = rules(printCardCss).find((rule) => rule.selector === '.print-card')
     expect(card?.body).toContain('color-scheme:light')
     const own = declarations(printCardCss)
-    expect(own.get('--muted')).toBe('#44403c')
+    // The printed card's inks are defined once, in Guide Map, and the phone reads the same ones.
+    expect(own.get('--ink')).toBe(printedCardInk.ink)
+    expect(own.get('--muted')).toBe(printedCardInk.muted)
+    expect(printedCardInk.muted).toBe('#44403c')
     // The card reads only the properties it sets itself, never a theme token.
     for (const match of printCardCss.matchAll(/var\((--[\w-]+)/g)) {
       expect(own.has(match[1] ?? ''), `the card reads ${match[1]}`).toBe(true)
@@ -303,36 +302,245 @@ describe('the student card', () => {
 })
 
 describe("today's classes", () => {
-  it('reads the day as the shared locator row, so the class in progress is the same row as Planning', () => {
-    // One row component on every screen: the accent it carries here is the timetable's own.
-    expect(theme.accueilCss).toContain(theme.sessionRowCss.trim())
-    expect(theme.accueilCss).toContain(
-      '.today .session-row + .session-row { border-block-start: 1px solid var(--rule); }',
+  it('shares the timetable row and gives Guide Map rows a rule between untinted neighbours', () => {
+    expect(theme.guideMapCss).toContain(theme.sessionRowCss.trim())
+    const guide = compactCss(theme.guideMapCss)
+    expect(guide).toMatch(/\.guide-ruled > \* \+ \*::before\{[^}]*background:var\(--rule\)/)
+    expect(guide).toMatch(
+      /\.guide-session-list[^{}]*aria-current="time"[^{}]*::before\{display:none\}/,
     )
   })
+})
 
-  it('sizes the time column for the start time and its dash', () => {
-    const row = rules(theme.accueilCss).find((rule) => rule.selector === '.session-row')
-    expect(row?.body ?? '').toMatch(/grid-template-columns:7\.25rem/)
-    // The phone keeps the shared row's own column and only trims the sheet's inner padding.
-    const flat = compactCss(theme.accueilCss).replace(/\s+/g, ' ')
-    expect(flat).toContain('.today .class-list .session-row{padding-inline:16px}')
+describe('Guide Map directory headings', () => {
+  it('reads mixed-service headings at AA in both schemes', () => {
+    const neutral = rules(theme.guideMapCss).find(
+      ({ selector }) => selector === '.guide-capsule[data-tone="neutral"]',
+    )
+    expect(neutral?.body).toContain('background:var(--surface)')
+    expect(neutral?.body).toContain('color:var(--ink)')
+    for (const [mode, palette] of Object.entries(guideColours)) {
+      expect(contrast(palette.ink, palette.surface), mode).toBeGreaterThanOrEqual(4.5)
+    }
   })
 })
 
 describe('the timetable row', () => {
   const rule = (selector: string) =>
-    rules(theme.timetableCss).find((entry) => entry.selector === selector)?.body ?? ''
+    rules(theme.guideMapCss).find((entry) => entry.selector === selector)?.body ?? ''
 
-  it('keeps a clock time on one line, the start bold and the end lighter', () => {
+  it('uses the shared stacked time, with the start bold and the end secondary', () => {
     expect(rule('.session-time[data-clock]')).toContain('white-space:nowrap')
-    expect(rule('.session-time strong')).toContain('font-weight:800')
-    expect(rule('.session-time span')).toContain('font-weight:400')
+    expect(rule('.guide-session-list .session-time')).toContain('grid-auto-flow:row')
+    expect(rule('.guide-session-list .session-time strong')).toContain('font-weight:800')
+    expect(rule('.guide-session-list .session-time span')).toContain('color:var(--secondary)')
   })
 
   it('ships with the timetable page alone', () => {
     expect(shellSource).toMatch(/screen === 'timetable'[\s\S]{0,80}compactCss\(timetableCss\)/)
-    expect(theme.academicCss).not.toMatch(/\.timetable (?:li|\[data-view)/)
+    expect(theme.timetableCss).not.toContain(theme.sessionRowCss.trim())
+  })
+})
+
+describe('the notes rows', () => {
+  const sheet = rules(theme.notesCss)
+  const body = (selector: string) => sheet.find((entry) => entry.selector === selector)?.body ?? ''
+
+  it('tints a pass in land and a fail in coral, and names no colour of its own', () => {
+    for (const scope of ['[data-mark]', '[data-average]']) {
+      expect(body(`.notes ${scope} [data-result="pass"]`)).toMatch(/var\(--land(-bright)?\)/)
+      expect(body(`.notes ${scope} [data-result="fail"]`)).toContain('var(--coral)')
+    }
+    expect(theme.notesCss).not.toMatch(/#[0-9a-f]{3,8}\b|var\(--exam|var\(--(pass|fail)\)/i)
+  })
+
+  it('keeps the ink on a washed mark at AA in both schemes', () => {
+    for (const palette of [guideColours.light, guideColours.dark]) {
+      expect(contrast(palette.ink, mix(palette.land, palette.surface, 0.38))).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(palette.ink, mix(palette.coral, palette.surface, 0.32))).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+
+  it('ships with the Notes page alone', () => {
+    expect(shellSource).toMatch(/screen === 'notes'[\s\S]{0,80}compactCss\(notesCss\)/)
+    expect(theme.guideMapCss).not.toContain('.notes')
+  })
+})
+
+describe('the exam list', () => {
+  const sheet = rules(theme.examScheduleCss)
+
+  it('takes the coral treatment from the shared block and names no colour of its own for it', () => {
+    const rows = sheet.filter(({ selector }) => selector.includes('.exam-row'))
+    expect(rows.length).toBeGreaterThan(0)
+    for (const { body } of rows) expect(body).not.toContain('background:')
+  })
+
+  it('ships with the exam page alone', () => {
+    expect(shellSource).toMatch(/screen === 'examSchedule'[\s\S]{0,80}compactCss\(examScheduleCss\)/)
+  })
+})
+
+describe('the transcript', () => {
+  const sheet = rules(theme.releveCss)
+  const body = (selector: string) => sheet.find((entry) => entry.selector === selector)?.body ?? ''
+
+  it('tints a pass in land and a fail in coral, and names no colour of its own on screen', () => {
+    const scope = '.releve :is(table,.releve-terms,.releve-simulator) [data-result'
+    expect(body(`${scope}="pass"]`)).toContain('var(--land)')
+    expect(body(`${scope}="fail"]`)).toContain('var(--coral)')
+    const onScreen = theme.releveCss.slice(0, theme.releveCss.indexOf('@media print'))
+    expect(onScreen).not.toMatch(/#[0-9a-f]{3,8}\b|var\(--exam|var\(--(pass|fail|locator-ink)\)/i)
+  })
+
+  it('keeps the unit subtotal’s second line at AA on its band in both schemes', () => {
+    expect(body('.releve [data-subtotal] > *')).toContain('color-mix(in srgb,var(--ink) 8%,var(--surface))')
+    for (const palette of [guideColours.light, guideColours.dark]) {
+      expect(contrast(palette.secondary, mix(palette.ink, palette.surface, 0.08))).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+
+  it('uses only logical sides, so the Arabic page mirrors', () => {
+    expect(theme.releveCss).not.toMatch(/\b(?:margin|padding|border)-(?:left|right)\b|(?<![\w-])(?:left|right)\s*:/)
+  })
+
+  it('keeps its styles on its own page', () => {
+    expect(theme.guideMapCss).not.toContain('.releve')
+  })
+})
+
+describe('the grade detail', () => {
+  const sheet = rules(theme.gradeDetailCss)
+  const body = (selector: string) => sheet.find((entry) => entry.selector === selector)?.body ?? ''
+
+  it('says a pass in land on ink and a fail in coral, at AA in both schemes', () => {
+    expect(body('.grade-detail [data-result="pass"] .grade-word')).toContain('background:var(--bar);color:var(--land-bright)')
+    expect(body('.grade-detail [data-result="fail"] .grade-word')).toContain('background:var(--coral);color:var(--on-bright)')
+    for (const palette of [guideColours.light, guideColours.dark]) {
+      expect(contrast(palette['land-bright'], palette.bar)).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(palette['on-bright'], palette.coral)).toBeGreaterThanOrEqual(4.5)
+      // The labels and figures sit straight on the field.
+      expect(contrast(palette.ink, palette.land)).toBeGreaterThanOrEqual(4.5)
+    }
+    expect(theme.gradeDetailCss).not.toMatch(/#[0-9a-f]{3,8}\b|var\(--exam|var\(--(pass|fail)\)/i)
+  })
+
+  it('shows a send that could not be confirmed in the Guide Map error style', () => {
+    const alert = body('.grade-appeal [role="alert"]')
+    expect(alert).toContain('background:var(--error)')
+    expect(alert).toContain('color:var(--error-ink)')
+    expect(alert).toContain('var(--error-rule)')
+  })
+
+  it('keeps Cancel readable under the pointer, which the send button’s hover would not', () => {
+    expect(body('.grade-appeal .grade-appeal-cancel')).toContain('color:var(--ink)')
+    expect(body('.grade-appeal .grade-appeal-cancel:hover')).toContain('background:var(--selection)')
+  })
+
+  it('ships with the grade detail page alone', () => {
+    expect(shellSource).toMatch(/screen === 'gradeDetail'[\s\S]{0,80}compactCss\(gradeDetailCss\)/)
+    expect(theme.guideMapCss).not.toContain('.grade-')
+  })
+})
+
+describe('Cartes and Profil', () => {
+  const body = (css: string, selector: string) =>
+    rules(css).find((entry) => entry.selector === selector)?.body ?? ''
+
+  it('keeps the card pile at its printed measure and sets the print in the Guide Map faces', () => {
+    expect(body(theme.cartesCss, '.cartes-stack')).toContain('max-inline-size:40rem')
+    // The card reads the self-hosted pair every page loads.
+    expect(body(theme.printCardCss, '.print-card')).toContain("font-family:'Bricolage Grotesque','Alexandria'")
+  })
+
+  it('hides the screen title and names no colour of its own on either page', () => {
+    for (const [css, root] of [[theme.cartesCss, '.cartes'], [theme.profilCss, '.profil']] as const) {
+      expect(compactCss(css)).toMatch(new RegExp(`\\${root} \\.screen-skeleton-title\\{position:absolute`))
+      expect(css).not.toMatch(/#[0-9a-f]{3,8}\b|var\(--exam|var\(--coral/i)
+    }
+  })
+
+  it('writes only ink on the field, which secondary would not read on', () => {
+    expect(body(theme.profilCss, '.profil-who')).toContain('color:var(--ink)')
+    for (const palette of [guideColours.light, guideColours.dark]) {
+      expect(contrast(palette.ink, palette.land)).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(palette.secondary, palette.surface)).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(palette.secondary, palette.ground)).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+
+  it('prints the cards on white with no field or controls, whatever the theme', () => {
+    const paper = blockAfter(theme.cartesCss, '@media print')
+    expect(paper).toContain('html body{background:var(--paper)')
+    expect(paper).toMatch(/\.coast,[^{]*\.cartes \.year-bar\{display:none/)
+    expect(paper).toContain('color:CanvasText')
+  })
+
+  it('ships each sheet with its own page', () => {
+    expect(shellSource).toMatch(/screen === 'profile'[\s\S]{0,80}compactCss\(profilCss\)/)
+    expect(theme.guideMapCss).not.toMatch(/\.(profil|cartes)/)
+  })
+})
+
+describe('the status screens', () => {
+  const screens = [
+    ['discharge', 'quitusCss', '.quitus', '.quitus-standing'],
+    ['situation', 'situationCss', '.situation-administrative', '.situation-standing'],
+    ['enrollments', 'enrollmentsCss', '.enrollments', '.enrollments-current'],
+    ['transport', 'transportCss', '.transport', '.transport-standing'],
+    ['accommodation', 'hebergementCss', '.hebergement', '.hebergement-standing'],
+  ] as const
+
+  it.each(screens)('gives %s its own sheet', (screen, sheet, root) => {
+    expect(shellSource).toMatch(new RegExp(`screen === '${screen}'[\\s\\S]{0,80}compactCss\\(${sheet}\\)`))
+    expect(theme[sheet]).toContain(`html:has(${root})`)
+    expect(theme.guideMapCss).not.toContain(root)
+  })
+
+  it.each(screens)('hides the title on %s, writes ink on the field and names no colour', (_, sheet, root, field) => {
+    const css = theme[sheet]
+    expect(compactCss(css)).toContain(`${root} > h1,${root} .screen-skeleton-title{position:absolute`)
+    expect(rules(css).find((rule) => rule.selector === field)?.body).toContain('color:var(--ink)')
+    expect(css).not.toMatch(/#[0-9a-f]{3,8}\b|var\(--exam/i)
+  })
+
+  it('ships neither the timetable row nor the exam and average blocks to them', () => {
+    expect(theme.guideCoreCss).not.toMatch(/\.session-row|\.guide-exam|\.countdown|\.guide-average/)
+    expect(theme.guideMapCss.startsWith(theme.guideCoreCss)).toBe(true)
+    for (const [screen] of screens) expect(theme.shipsGuideBlocks(screen), screen).toBe(false)
+    for (const screen of ['home', 'timetable', 'examSchedule', 'notes', 'transcript'] as const) {
+      expect(theme.shipsGuideBlocks(screen), screen).toBe(true)
+    }
+    expect(shellSource).toContain('compactCss(shipsGuideBlocks(screen) ? guideMapCss : guideCoreCss)')
+  })
+
+  it.each([
+    ['transportCss', '.transport'],
+    ['hebergementCss', '.hebergement'],
+  ] as const)('sets the empty line of %s on the field, in ink', (sheet, root) => {
+    const rule = rules(theme[sheet]).find(
+      (entry) => entry.selector === `${root} [data-state-view="empty"] > p:first-child`,
+    )
+    expect(rule?.body).toContain('color:var(--ink)')
+    expect(rule?.body).toContain('background:none')
+  })
+
+  it('keeps the SETRAM code dark on white with four modules of quiet zone in both schemes', () => {
+    const image = rules(theme.transportCss).find((entry) => entry.selector === '.transport figure > img')
+    expect(image?.body).toContain('background:var(--paper)')
+    const size = Number(image?.body.match(/inline-size:min\(100%,(\d+(?:\.\d+)?)rem\)/)?.[1])
+    const padding = Number(image?.body.match(/padding:(\d+(?:\.\d+)?)rem/)?.[1])
+    // The smallest code is 21 modules plus the drawn margin of one a side; the padding adds three.
+    expect(padding).toBeGreaterThanOrEqual((3 * (size - 2 * padding)) / 23)
+    expect(theme.transportCss).not.toContain('prefers-color-scheme')
+  })
+
+  it('prints the certificate black on white, without the field status', () => {
+    const paper = blockAfter(theme.quitusCss, '@media print')
+    expect(paper).toContain('html body{background:var(--paper)')
+    expect(paper).toMatch(/\.coast,[^{]*\{display:none/)
+    expect(paper).toMatch(/\.quitus-standing[^{]*\{display:none/)
+    expect(paper).toContain('color:CanvasText')
   })
 })
 
@@ -353,14 +561,19 @@ describe('motion', () => {
 })
 
 describe('Relevé on paper', () => {
-  it('prints in the light palette whatever the system theme, so dark ink never lands on white', () => {
+  it('prints black on white whatever the system theme paints', () => {
     const print = blockAfter(releveCss, '@media print')
-    const values = declarations(print)
-    for (const [name, value] of Object.entries(themes.light)) {
-      expect(values.get(`--${name}`), name).toBe(value)
-    }
-    // The dark block sets `:root`; the print block has to outrank it.
-    expect(print).toContain(':root:root{color-scheme:light;')
+    const rule = (selector: string) => rules(print).find((entry) => entry.selector === selector)?.body ?? ''
+
+    expect(rule('*,*::before,*::after')).toContain('background:transparent !important')
+    expect(rule('*,*::before,*::after')).toContain('color:CanvasText !important')
+    expect(rule('*,*::before,*::after')).toContain('box-shadow:none !important')
+    expect(rule(':root:root,html body')).toContain('background:var(--paper) !important')
+    expect(rule(':root:root')).toContain('color-scheme:light')
+    // The coastline, the masthead with its tab bar and the floating pills stay off the paper.
+    expect(rule('.coast,.masthead,.update-prompt,.demo-banner,.data-region-spinner')).toContain(
+      'display:none !important',
+    )
   })
 
   it('ships its sheet with the Relevé page alone', () => {
@@ -371,6 +584,19 @@ describe('Relevé on paper', () => {
 })
 
 describe('the shell', () => {
+  it('gives the update prompt and demo badge the page tokens and the Guide Map radii', () => {
+    const chrome = compactCss(theme.updatePromptCss)
+    expect(chrome).not.toMatch(/--[\w-]+:|#[0-9a-f]{3,8}\b/i)
+    for (const palette of [guideColours.light, guideColours.dark]) {
+      expect(contrast(palette.focus, palette.surface)).toBeGreaterThanOrEqual(3)
+      expect(contrast(palette.ink, palette.surface)).toBeGreaterThanOrEqual(4.5)
+    }
+    const radii = declarations(compactCss(baseCss))
+    expect(chrome).toContain(`border-radius:${radii.get('--popover-radius')}`)
+    expect(chrome).toContain(`border-radius:${radii.get('--capsule-radius')}`)
+    expect(chrome).not.toMatch(/box-shadow|var\(--locator/)
+  })
+
   it('compacts every stylesheet the shell and the pages inline', () => {
     const pages = readdirSync(new URL('../pages/[locale]/', import.meta.url)).filter((file) =>
       file.endsWith('.astro'),
@@ -400,20 +626,40 @@ describe('the shell', () => {
 })
 
 describe('the module mark on the schedules', () => {
-  for (const mode of ['light', 'dark'] as const) {
-    it(`reads 3:1 on the next-exam panel in ${mode}`, () => {
-      const palette: Record<string, string> = themes[mode]
-      for (const token of MODULE_TOKENS) {
-        const ratio = contrast(palette[token] ?? '#000', palette.exam ?? '#000')
-        expect(ratio, `${token} against exam`).toBeGreaterThanOrEqual(3)
-      }
-    })
-  }
+  it.each(['light', 'dark'] as const)('reads on the Guide Map field and rows in %s', (mode) => {
+    const css = mode === 'light' ? baseCss : blockAfter(baseCss, '@media (prefers-color-scheme:dark)')
+    const fieldRule = rules(css).find(({ selector }) => selector === '.guide-field-content')
+    const field = declarations(fieldRule?.body ?? '')
+    const palette = guideColours[mode]
+    const rowColours: Record<string, string> = guideModules[mode]
+    const current = mix(palette.land, palette.surface, 0.38)
+    const next = mix(palette.lilac, palette.surface, mode === 'light' ? 0.4 : 0.16)
+
+    for (const token of MODULE_TOKENS) {
+      const row = rowColours[token] ?? '#000'
+      expect(
+        contrast(field.get(`--${token}`) ?? row, palette.land),
+        `${token} on the field`,
+      ).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(row, palette.surface), `${token} on a sheet`).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(row, palette.ground), `${token} on the ground`).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(row, current), `${token} on the current row`).toBeGreaterThanOrEqual(3)
+      expect(contrast(row, next), `${token} on the next row`).toBeGreaterThanOrEqual(3)
+    }
+  })
+
+  it('rings the dot in ink on a coral exam row, where no module hue reads', () => {
+    const ring = rules(theme.examScheduleCss).find(({ selector }) => selector === '.exam-module [data-dot]')
+    expect(ring?.body).toContain('outline:1px solid var(--on-bright)')
+    for (const palette of [guideColours.light, guideColours.dark]) {
+      expect(contrast(palette['on-bright'], palette.coral)).toBeGreaterThanOrEqual(3)
+    }
+  })
 
   it('is a sized dot on Accueil and on Planning examens, whose fill the row sets', () => {
     for (const [name, css, scope] of [
-      ['accueilCss', theme.accueilCss, '.home-layout'],
-      ['academicCss', theme.academicCss, '.exam-schedule'],
+      ['guideMapCss', theme.guideMapCss, '.session-module'],
+      ['examScheduleCss', theme.examScheduleCss, '.exam-schedule'],
     ] as const) {
       const dot = rules(css).find(
         (rule) => rule.selector.includes(scope) && rule.selector.includes('[data-dot]'),
@@ -424,13 +670,10 @@ describe('the module mark on the schedules', () => {
     }
   })
 
-  it('leaves amber off every schedule row', () => {
-    // `.exam-schedule` is named for exams, so the amber reservation by selector does not guard it.
-    for (const css of [theme.accueilCss, theme.academicCss]) {
-      for (const rule of rules(css)) {
-        if (!/\.exam-schedule|\.class-|\[data-dot\]/.test(rule.selector)) continue
-        expect(rule.body, rule.selector).not.toMatch(/var\(--exam/)
-      }
+  it('keeps coral off the class rows, where it would read as an exam', () => {
+    for (const rule of rules(theme.guideMapCss)) {
+      if (!/\.guide-session-list|\.session-/.test(rule.selector)) continue
+      expect(rule.body, rule.selector).not.toMatch(/var\(--coral/)
     }
   })
 })

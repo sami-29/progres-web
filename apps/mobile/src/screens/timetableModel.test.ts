@@ -13,6 +13,8 @@ const input = (
     readonly dataUpdatedAt?: number
     readonly gate?: { readonly reason: string } | null
     readonly locale?: Locale
+    readonly currentYear?: boolean
+    readonly now?: number
   } = {},
 ): TimetableModel => {
   const status = overrides.status ?? 'success'
@@ -34,10 +36,11 @@ const input = (
     },
     session: overrides.session ?? 'live',
     online: overrides.online ?? true,
-    now: NOW,
+    now: overrides.now ?? NOW,
     staleTime: STALE_TIME,
     gate: overrides.gate ?? null,
     locale: overrides.locale ?? 'fr',
+    currentYear: overrides.currentYear ?? true,
   })
 }
 
@@ -52,7 +55,7 @@ describe('Emploi du temps on the phone', () => {
     expect(input({ status: 'error' }).kind).toBe('error')
     expect(input({ data: [] }).kind).toBe('empty')
     expect(input({ session: 'saved' }).kind).toBe('saved-copy')
-    expect(input({ gate: { reason: 'no-enrolment' } }).kind).toBe('gated')
+    expect(input({ gate: { reason: 'no-enrollment' } }).kind).toBe('gated')
     expect(input({ online: false }).kind).toBe('cached')
     expect(input({ dataUpdatedAt: NOW - 2 * STALE_TIME }).kind).toBe('cached')
   })
@@ -128,7 +131,9 @@ describe('Emploi du temps on the phone', () => {
 
   it('shows both views only once there is a week to read', () => {
     expect(input().showsViewSwitch).toBe(true)
-    expect(input().gridLabel).toBe(messages.fr.timetable.viewGrid)
+    // One day at a time, named as the web names it: "Par jour", never "Grille".
+    expect(input().dayLabel).toBe('Par jour')
+    expect(input({ locale: 'ar' }).dayLabel).toBe(messages.ar.timetable.viewDay)
     expect(input().listLabel).toBe(messages.fr.timetable.viewList)
     expect(input({ data: [] }).showsViewSwitch).toBe(false)
     expect(input({ status: 'pending' }).showsViewSwitch).toBe(false)
@@ -141,6 +146,39 @@ describe('Emploi du temps on the phone', () => {
     expect(model.days[1]?.rows[0]?.room).toBe('B12')
   })
 
+  it('leads with the current class and marks the same rows in both views', () => {
+    const at = new Date(NOW + 60 * 60 * 1000)
+    const today = at.getUTCDay()
+    const hour = at.getUTCHours()
+    const time = (hour: number, minutes: string) => `${String(hour).padStart(2, '0')}:${minutes}`
+    const data = [
+      session(1, today, time(hour - 1, '00'), time(hour, '30'), 'Algorithmique', 'B12'),
+      session(2, today, time(hour, '30'), time(hour + 1, '30'), 'Systèmes'),
+      session(3, today, time(hour + 2, '00'), time(hour + 3, '00'), 'Anglais'),
+    ]
+    const model = input({ data })
+
+    expect(model.lead).toMatchObject({ module: 'Algorithmique', status: 'now', room: 'B12' })
+    expect(model.days[today]?.rows.map((row) => row.status)).toEqual(['now', 'next', null])
+    expect(model.list.map((row) => row.status)).toEqual(['now', 'next', null])
+    expect(input({ data, currentYear: false }).list.map((row) => row.status)).toEqual([null, null, null])
+  })
+
+  it.each([
+    ['Friday', '2026-10-30'],
+    ['Saturday', '2026-10-31'],
+  ])('still marks Sunday’s first class next on a %s, while the field says the week is over', (_, date) => {
+    const data = [
+      session(1, 0, '08:30', '10:00', 'Algorithmique', 'B12'),
+      session(2, 0, '10:15', '11:45', 'Systèmes'),
+    ]
+    const model = input({ data, now: Date.parse(`${date}T09:00:00Z`) })
+
+    expect(model.lead).toBeNull()
+    expect(model.days[0]?.rows.map((row) => row.status)).toEqual(['next', null])
+    expect(model.list.map((row) => row.status)).toEqual(['next', null])
+  })
+
   it('reads the same week in Arabic with Arabic weekday names', () => {
     const model = input({ locale: 'ar' })
     expect(model.title).toBe(messages.ar.timetable.title)
@@ -150,8 +188,8 @@ describe('Emploi du temps on the phone', () => {
   })
 
   it('reads the gate the year bar answers with instead of a week', () => {
-    // No enrolment means nothing was asked of MESRS, so there is no week to place either side.
-    const model = input({ gate: { reason: 'no-enrolment' }, data: [] })
+    // No enrollment means nothing was asked of MESRS, so there is no week to place either side.
+    const model = input({ gate: { reason: 'no-enrollment' }, data: [] })
     expect(model.days).toEqual([])
     expect(model.list).toEqual([])
     expect(model.showsViewSwitch).toBe(false)

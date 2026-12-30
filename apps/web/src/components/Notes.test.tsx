@@ -42,7 +42,7 @@ const identity: SessionIdentity = {
 
 const enrollment = (id: number, yearCode: string, level = 7): Enrollment => ({
   id: asEnrollmentId(id),
-  uuid: asEnrollmentUuid(`enrolment-${id}`),
+  uuid: asEnrollmentUuid(`enrollment-${id}`),
   yearCode,
   level: { fr: 'Licence 2', ar: 'ليسانس 2' },
   offer: { id: null, levelId: asLevelId(level) },
@@ -101,12 +101,12 @@ const examGrades = [
 
 const ccGrades = [ccGrade('Algorithmique', first, 12), ccGrade('Bases de données', second, 15)]
 
-const gradesByEnrolment: Record<number, readonly ExamGrade[]> = {
+const gradesByEnrollment: Record<number, readonly ExamGrade[]> = {
   12: examGrades,
   11: [examGrade(20, 'Module 2025', first, 5)],
 }
 
-const ccByEnrolment: Record<number, readonly CcGrade[]> = {
+const ccByEnrollment: Record<number, readonly CcGrade[]> = {
   12: ccGrades,
   11: [],
 }
@@ -118,8 +118,9 @@ const fakeClient = (overrides: Partial<NotesClient> = {}): NotesClient => ({
     async (): Promise<AcademicYear | null> => ({ id: asAcademicYearId(4), code: CURRENT }),
   ),
   getPeriods: vi.fn(async () => [first, second]),
-  getExamGrades: vi.fn(async (diaId: number) => [...(gradesByEnrolment[diaId] ?? [])]),
-  getCcGrades: vi.fn(async (diaId: number) => [...(ccByEnrolment[diaId] ?? [])]),
+  getExamGrades: vi.fn(async (diaId: number) => [...(gradesByEnrollment[diaId] ?? [])]),
+  getCcGrades: vi.fn(async (diaId: number) => [...(ccByEnrollment[diaId] ?? [])]),
+  listPeriodReports: vi.fn(async () => []),
   ...overrides,
 })
 
@@ -197,6 +198,69 @@ describe('the notes list', () => {
     units: [],
   })
 
+  it('sets the semester average on the field in the ink block, its verdict in words', async () => {
+    const listPeriodReports = vi.fn(async () => [report(first, 8.25)])
+    const { container } = renderNotes({ client: fakeClient({ listPeriodReports }) })
+    await reached('ready')
+
+    const block = container.querySelector('.guide-average') as HTMLElement
+    expect(block.classList.contains('guide-field-content')).toBe(true)
+    expect(block.getAttribute('data-result')).toBe('fail')
+    expect(block.querySelector('.average-figure bdi')?.textContent).toContain('8,25')
+    const verdict = block.querySelector('.average-verdict')
+    expect(verdict?.textContent).toBe(copy.grades.fail)
+    expect(verdict?.getAttribute('data-tone')).toBe('fail')
+    // The field leads the page: the block sits above the rows, and adds no heading or landmark.
+    const list = container.querySelector('li[data-module]')?.parentElement as Node
+    expect(block.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getAllByRole('heading')).toHaveLength(1)
+    expect(screen.queryByRole('region')).toBeNull()
+  })
+
+  it('writes every verdict in words beside its tinted mark, on ruled rows', async () => {
+    const units = [
+      {
+        unit: { fr: 'UE 1', ar: null },
+        nature: { fr: 'Fondamentale', ar: null },
+        average: null,
+        credits: null,
+        creditsEarned: null,
+        modules: [{ module: { fr: 'Algorithmique', ar: null }, average: 9, coefficient: 1, credits: null }],
+      },
+    ]
+    renderNotes({
+      client: fakeClient({
+        getPeriods: vi.fn(async () => [first]),
+        listPeriodReports: vi.fn(async () => [{ ...report(first, 12), units }]),
+      }),
+    })
+    await reached('ready')
+
+    const list = rows()[0]?.parentElement
+    expect(list?.classList.contains('guide-sheet')).toBe(true)
+    expect(list?.classList.contains('guide-ruled')).toBe(true)
+    const [algorithms] = rows()
+    const results = [...(algorithms?.querySelectorAll('[data-result]') ?? [])]
+    expect(results.map((entry) => entry.getAttribute('data-result'))).toEqual(['fail', 'pass', 'pass'])
+    for (const entry of results) {
+      expect(entry.querySelector('.sr-only')).toBeNull()
+      expect(entry.querySelector('.grade-word')?.textContent?.trim()).toBe(
+        entry.getAttribute('data-result') === 'pass' ? copy.grades.pass : copy.grades.fail,
+      )
+    }
+  })
+
+  it('reserves the field and the rows during the first grades read', async () => {
+    const pending = vi.fn<NotesClient['getExamGrades']>(
+      () => new Promise<ExamGrade[]>(() => undefined),
+    )
+    const { container } = renderNotes({ client: fakeClient({ getExamGrades: pending }) })
+    await waitFor(() => expect(pending).toHaveBeenCalled())
+
+    expect(container.querySelector('.guide-skeleton-field')?.getAttribute('aria-hidden')).toBe('true')
+    expect(container.querySelectorAll('li[data-placeholder]').length).toBeGreaterThan(0)
+  })
+
   it('names the two mark columns once, above the rows, and no longer on every row', async () => {
     renderNotes()
     await reached('ready')
@@ -240,6 +304,101 @@ describe('the notes list', () => {
     await reached('ready')
     expect(screen.getByRole('main').querySelector('.notes-average')).toBeNull()
     expect(rows().length).toBeGreaterThan(0)
+  })
+
+  it('keeps the average on screen when a later refetch of it fails', async () => {
+    const listPeriodReports = vi
+      .fn<NotesClient['listPeriodReports']>()
+      .mockResolvedValueOnce([report(first, 13.25)])
+      .mockRejectedValue(new Error('503'))
+    const getExamGrades = vi.fn(async (diaId: number) => [...(gradesByEnrollment[diaId] ?? [])])
+    renderNotes({ client: fakeClient({ listPeriodReports, getExamGrades }) })
+    await reached('ready')
+    const average = () => screen.getByRole('main').querySelector('.notes-average')?.textContent
+    expect(average()).toContain('13,25')
+
+    fireEvent.focus(window)
+    await waitFor(() => expect(listPeriodReports).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(getExamGrades).toHaveBeenCalledTimes(2))
+    await reached('ready')
+    expect(average()).toContain('13,25')
+  })
+
+  /** A read the test answers by hand, so two reads can resolve in either order. */
+  const held = <T,>() => {
+    let answer: (value: T) => void = () => undefined
+    const promise = new Promise<T>((resolve) => {
+      answer = resolve
+    })
+    return { promise, answer }
+  }
+
+  it('keeps the newest average when an older refetch of the same year answers last', async () => {
+    const slow = held<PeriodReport[]>()
+    const listPeriodReports = vi
+      .fn<NotesClient['listPeriodReports']>()
+      .mockResolvedValueOnce([report(first, 8.25)])
+      .mockReturnValueOnce(slow.promise)
+      .mockResolvedValueOnce([report(first, 12.5)])
+      .mockRejectedValue(new Error('503'))
+    const getExamGrades = vi.fn(async (diaId: number) => [...(gradesByEnrollment[diaId] ?? [])])
+    renderNotes({ client: fakeClient({ listPeriodReports, getExamGrades }) })
+    await reached('ready')
+    const average = () => screen.getByRole('main').querySelector('.notes-average')?.textContent
+    expect(average()).toContain('8,25')
+
+    fireEvent.focus(window)
+    await waitFor(() => expect(listPeriodReports).toHaveBeenCalledTimes(2))
+    fireEvent.focus(window)
+    await waitFor(() => expect(average()).toContain('12,5'))
+
+    // The older read answers after the newer one: it must change nothing.
+    slow.answer([report(first, 10.75)])
+    await slow.promise
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(average()).toContain('12,5')
+
+    // A failed refetch falls back on what the newest read held.
+    fireEvent.focus(window)
+    await waitFor(() => expect(listPeriodReports).toHaveBeenCalledTimes(4))
+    await waitFor(() => expect(getExamGrades).toHaveBeenCalledTimes(4))
+    await reached('ready')
+    expect(average()).toContain('12,5')
+  })
+
+  it('keeps the year switched to when a read of the year left behind answers after it', async () => {
+    const slow = held<PeriodReport[]>()
+    const listPeriodReports = vi
+      .fn<NotesClient['listPeriodReports']>()
+      .mockResolvedValueOnce([report(first, 13.25)])
+      .mockReturnValueOnce(slow.promise)
+      .mockResolvedValueOnce([report(first, 15.5)])
+      .mockRejectedValue(new Error('503'))
+    renderNotes({ client: fakeClient({ listPeriodReports }) })
+    await reached('ready')
+    const average = () => screen.getByRole('main').querySelector('.notes-average')?.textContent
+    expect(average()).toContain('13,25')
+
+    // A refetch of the current year is still in flight when the student moves to the last one.
+    fireEvent.focus(window)
+    await waitFor(() => expect(listPeriodReports).toHaveBeenCalledTimes(2))
+    fireEvent.click(screen.getByRole('button', { name: copy.yearSelector.label }))
+    fireEvent.click(screen.getAllByRole('option')[1] as HTMLElement)
+    await waitFor(() => expect(rows().map(rowModule)).toEqual(['20']))
+    expect(average()).toContain('15,5')
+
+    slow.answer([report(first, 13.25)])
+    await slow.promise
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(rows().map(rowModule)).toEqual(['20'])
+    expect(average()).toContain('15,5')
+
+    // The last year's own refetch fails: it keeps the average it showed, not none.
+    fireEvent.focus(window)
+    await waitFor(() => expect(listPeriodReports).toHaveBeenCalledTimes(4))
+    await waitFor(() => expect(state()).not.toBe('loading'))
+    expect(rows().map(rowModule)).toEqual(['20'])
+    expect(average()).toContain('15,5')
   })
 
   it('sends the student back to sign in when the session ends on this screen', async () => {
@@ -578,14 +737,14 @@ describe('the notes list', () => {
     )
   })
 
-  it('gates a student with no enrolment, with one way to choose one', async () => {
+  it('gates a student with no enrollment, with one way to choose one', async () => {
     renderNotes({ client: fakeClient({ getEnrollments: vi.fn(async () => []) }) })
 
     await reached('gated')
     expect(screen.getByRole('main').textContent).toContain(
-      interpolate(copy.gates.noEnrolment, { year: CURRENT }),
+      interpolate(copy.gates.noEnrollment, { year: CURRENT }),
     )
-    expect(screen.getAllByRole('link', { name: copy.gates.noEnrolmentAction })[0]?.getAttribute('href')).toBe(
+    expect(screen.getAllByRole('link', { name: copy.gates.noEnrollmentAction })[0]?.getAttribute('href')).toBe(
       '/fr/inscriptions',
     )
     expect(screen.queryByRole('button', { name: copy.state.retry })).toBeNull()
@@ -599,13 +758,13 @@ describe('the notes list', () => {
     expect(screen.getByRole('button', { name: copy.yearSelector.label }).textContent).toContain(
       PREVIOUS,
     )
-    expect(screen.getByRole('main').textContent).not.toContain(copy.gates.historicalYearShort)
-    expect(screen.queryByRole('button', { name: copy.gates.historicalYearAction })).toBeNull()
+    expect(screen.getByRole('main').textContent).not.toContain('Lecture seule')
+    expect(screen.queryByRole('button', { name: 'Revenir à l’année en cours' })).toBeNull()
     expect(rows().map(rowModule)).toEqual(['20'])
     expect(client.getExamGrades).toHaveBeenCalledWith(11, [first, second])
   })
 
-  it('reads the enrolment the student switches to, never the previous year’s grades', async () => {
+  it('reads the enrollment the student switches to, never the previous year’s grades', async () => {
     renderNotes()
     await reached('ready')
     expect(rows().map(rowModule)).toEqual(['9'])
@@ -623,7 +782,7 @@ describe('the notes list', () => {
     const slow = fakeClient({
       getExamGrades: vi.fn(async (diaId: number) => {
         if (diaId === 11) await new Promise<void>((resolve) => release.push(resolve))
-        return [...(gradesByEnrolment[diaId] ?? [])]
+        return [...(gradesByEnrollment[diaId] ?? [])]
       }),
     })
     const { container } = renderNotes({ client: slow })

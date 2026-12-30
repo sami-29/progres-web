@@ -1,4 +1,4 @@
-import type { CcGrade, ExamGrade, LocalizedText } from '@progres/client'
+import type { LocalizedText, PeriodReport } from '@progres/client'
 
 /**
  * A module or period label reduced to what identifies it: no trailing " -" (MESRS ends some
@@ -15,6 +15,38 @@ export const subjectKey = (label: string | null | undefined): string | null => {
 }
 
 /**
+ * How many hues the module colour key spreads modules across. `@progres/guide-map` holds one colour per hue,
+ * `module-1` to `module-6`, in light and dark; the web and the phone both read them.
+ */
+export const MODULE_HUES = 6
+
+/**
+ * A module's identity, the same on every screen and in every locale: its French subject (else its
+ * Arabic one) as `subjectKey` normalises it, since one module reaches Notes, Emploi du temps and
+ * Planning examens with differently typed labels.
+ */
+export function moduleKey(module: LocalizedText | null | undefined): string | null {
+  if (module === null || module === undefined) return null
+  return subjectKey(module.fr) ?? subjectKey(module.ar)
+}
+
+/** FNV-1a over the key's UTF-16 units: deterministic across loads and engines, and well spread. */
+const hash = (key: string): number => {
+  let value = 0x811c9dc5
+  for (let index = 0; index < key.length; index += 1) {
+    value ^= key.charCodeAt(index)
+    value = Math.imul(value, 0x01000193)
+  }
+  return value >>> 0
+}
+
+/** The module's hue in the fixed palette, 1 to `MODULE_HUES`, or `null` for a module with no name. */
+export function moduleHue(module: LocalizedText | null | undefined): number | null {
+  const key = moduleKey(module)
+  return key === null ? null : (hash(key) % MODULE_HUES) + 1
+}
+
+/**
  * The one rule that says two rows name the same module, on web and mobile alike: their French
  * subjects agree, or, when either row lacks a French label, their Arabic ones do. MESRS ships the
  * same module in the exam and continuous-assessment lists with no shared id and differently
@@ -28,38 +60,27 @@ export const sameModule = (a: LocalizedText, b: LocalizedText): boolean => {
   return arabic !== null && arabic === subjectKey(b.ar)
 }
 
-/**
- * `NoteExamen` never carries its period label (it has `idPeriode` only). The level's `periodes`
- * list is the first source; when a row still has no label, the matching CC row's `llPeriode` is
- * the second, so a row never renders an empty period.
- */
-export const withCcPeriod = (
-  exam: readonly ExamGrade[],
-  cc: readonly CcGrade[],
-): ExamGrade[] =>
-  exam.map((row) => {
-    if (row.period !== null) return row
-    const match = cc.find((candidate) => sameModule(candidate.module, row.module))
-    return match === undefined || match.period === null ? row : { ...row, period: match.period }
-  })
-
-/**
- * The module key each CC row links to. An exam row carries `rattachementMcId` and links to it
- * directly; a CC row carries no module id, so it follows its module's exam row, and a CC-only
- * module falls back to its position. The same key is what a cold grade-detail visit (#41)
- * resolves from the notes read.
- */
-export const ccModuleKeys = (
-  exam: readonly ExamGrade[],
-  cc: readonly CcGrade[],
-): readonly string[] =>
-  cc.map((row, index) => {
-    const match = exam.find((candidate) => sameModule(candidate.module, row.module))
-    return match === undefined ? `cc-${index + 1}` : String(match.moduleId)
-  })
-
 /** The mark out of 20 a grade or an average needs to pass. */
 const PASS_MARK = 10
 
 /** Whether a score out of 20 passes: 10 or more does. */
 export const passes = (score: number): boolean => score >= PASS_MARK
+
+/** The verdict word's key and the `data-result` a score out of 20 carries. */
+export const gradeResult = (score: number): 'pass' | 'fail' => (passes(score) ? 'pass' : 'fail')
+
+/** A failing mark must still read below the pass mark when formatted to two decimals. */
+export const displayScore = (score: number): number => passes(score) ? score : Math.min(score, 9.99)
+
+/** The latest period MESRS has closed with an average, or `null` before the first one. */
+export function latestAverage(
+  reports: readonly PeriodReport[],
+): { readonly period: PeriodReport['period']; readonly average: number } | null {
+  for (let index = reports.length - 1; index >= 0; index -= 1) {
+    const report = reports[index]
+    if (report !== undefined && report.average !== null && Number.isFinite(report.average)) {
+      return { period: report.period, average: report.average }
+    }
+  }
+  return null
+}

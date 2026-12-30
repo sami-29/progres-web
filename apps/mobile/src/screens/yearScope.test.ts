@@ -1,14 +1,6 @@
-import { interpolate, messages, type Locale } from '@progres/i18n'
 import { describe, expect, it } from 'vitest'
 import { CURRENT_YEAR, PREVIOUS_YEAR, enrollment } from './fixtures'
-import {
-  gateView,
-  scopeGate,
-  yearChooserNeeded,
-  yearLabel,
-  yearOptions,
-  type YearScope,
-} from './yearScope'
+import { enrollmentGate, scopeGate, yearOptions, type YearScope } from './yearScope'
 
 const scope = (overrides: Partial<YearScope> = {}): YearScope => ({
   enrollments: [enrollment(42, CURRENT_YEAR)],
@@ -18,44 +10,27 @@ const scope = (overrides: Partial<YearScope> = {}): YearScope => ({
 })
 
 describe('the year the academic screens read', () => {
-  it('gates a student with no enrolment, naming the current year and offering the way out', () => {
-    for (const locale of ['fr', 'ar', 'en'] as Locale[]) {
-      const noEnrolment = scope({
-        enrollments: [],
-        selected: null,
-      })
-      expect(scopeGate(noEnrolment)).toEqual({ reason: 'no-enrolment' })
-      const view = gateView(noEnrolment, locale)
-      expect(view?.reason, locale).toBe(
-        interpolate(messages[locale].gates.noEnrolment, { year: CURRENT_YEAR }),
-      )
-      expect(view?.action, locale).toBe(messages[locale].gates.noEnrolmentAction)
-    }
+  it('gates a student with no enrollment', () => {
+    const noEnrollment = scope({
+      enrollments: [],
+      selected: null,
+    })
+    expect(scopeGate(noEnrollment)).toEqual({ reason: 'no-enrollment' })
+    expect(enrollmentGate(noEnrollment)).toEqual({ reason: 'no-enrollment' })
   })
 
-  it('does not name a year it has not resolved yet', () => {
-    const view = gateView(scope({ enrollments: [], selected: null, currentYearCode: null }), 'fr')
-    expect(view?.reason).toBe(messages.fr.gates.noEnrolmentNoYear)
-  })
-
-  it('gates a past year read-only, with one action back to the current year', () => {
+  it('keeps a past year read-only in behaviour, for the screens that hold its results', () => {
     const past = scope({
       enrollments: [enrollment(42, CURRENT_YEAR), enrollment(41, PREVIOUS_YEAR)],
       selected: { diaId: 41, yearCode: PREVIOUS_YEAR },
     })
     expect(scopeGate(past)).toEqual({ reason: 'historical-year' })
-    for (const locale of ['fr', 'ar', 'en'] as Locale[]) {
-      const view = gateView(past, locale)
-      expect(view?.reason, locale).toBe(
-        interpolate(messages[locale].gates.historicalYear, { year: PREVIOUS_YEAR }),
-      )
-      expect(view?.action, locale).toBe(messages[locale].gates.historicalYearAction)
-    }
+    // The timetable and exam schedule are not gated by a past year: they show its rows, or Empty.
+    expect(enrollmentGate(past)).toBeNull()
   })
 
   it('does not gate the current year', () => {
     expect(scopeGate(scope())).toBeNull()
-    expect(gateView(scope(), 'fr')).toBeNull()
   })
 
   it('offers the cached years only, current year first and the newest past year next', () => {
@@ -69,20 +44,7 @@ describe('the year the academic screens read', () => {
     expect(yearOptions(twoYears, 'ar')[0]?.label).toBe('الإعلام الآلي')
   })
 
-  it('is a fixed label, not a picker, for a student with one enrolment', () => {
-    expect(yearChooserNeeded(scope())).toBe(false)
-    expect(yearLabel(scope(), 'fr')).toBe(
-      interpolate(messages.fr.yearSelector.label, {}) + ' ' + CURRENT_YEAR + ' Informatique',
-    )
-    const twoYears = scope({
-      enrollments: [enrollment(42, CURRENT_YEAR), enrollment(41, PREVIOUS_YEAR)],
-    })
-    expect(yearChooserNeeded(twoYears)).toBe(true)
-    expect(yearLabel(twoYears, 'fr')).toBeNull()
-  })
-
-  it('names no year at all when there is no enrolment to read', () => {
-    expect(yearLabel(scope({ enrollments: [], selected: null }), 'fr')).toBeNull()
+  it('names no year at all when there is no enrollment to read', () => {
     expect(yearOptions(scope({ enrollments: [], selected: null }), 'fr')).toEqual([])
   })
 })

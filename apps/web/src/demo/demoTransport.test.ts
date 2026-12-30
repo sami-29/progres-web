@@ -4,6 +4,7 @@ import {
   createProgresClient,
   type StorageLike,
 } from '@progres/client'
+import { latestAverage } from '@progres/hooks/grades'
 import { describe, expect, it } from 'vitest'
 import { DEMO_MODE_KEY, clearDemoMode, isDemoMode } from '../session/demoFlag'
 import { LAST_ACTIVITY_KEY } from '../session/idle'
@@ -16,6 +17,7 @@ import {
   demoTransportData,
   enterDemoMode,
 } from './demoTransport'
+import { DEMO_LATEST_PERIOD } from './demoFacts'
 
 const memoryStorage = (): StorageLike => {
   const map = new Map<string, string>()
@@ -71,6 +73,11 @@ describe('demoTransport', () => {
     expect(l2Exams[0]?.module.fr).not.toBe(l1Exams[0]?.module.fr)
     expect(l2Schedule.length).toBeGreaterThan(5)
     expect(l2Reports).toHaveLength(2)
+    // Connexion previews the average Accueil will show for her, so the two must be one figure.
+    const latest = latestAverage(l2Reports)
+    expect(latest?.average).toBe(DEMO_LATEST_PERIOD.average)
+    expect(latest?.period.fr).toBe(DEMO_LATEST_PERIOD.fr)
+    expect(latest?.period.ar).toBe(DEMO_LATEST_PERIOD.ar)
     expect(card?.qrCode).toBe('SETRAM-DEMO-2026-0045123')
     expect(photo).toMatch(/^data:image\/svg\+xml/)
   })

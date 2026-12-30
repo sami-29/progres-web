@@ -306,14 +306,115 @@ describe('Relevé with a transcript', () => {
   })
 })
 
-describe('Relevé without an enrolment', () => {
+describe('Relevé in the Guide Map world', () => {
+  const summary = () => screen.getByRole('region', { name: copy.summary })
+  const block = () => summary().querySelector('.guide-average')
+
+  it('sets the year’s result on the field, with its pass word and MESRS’s decision', async () => {
+    renderReleve()
+    await reached('ready')
+
+    expect(block()?.getAttribute('data-result')).toBe('pass')
+    expect(block()?.querySelector('.average-verdict')?.textContent).toBe(messages.fr.grades.pass)
+    expect(block()?.textContent).toContain('11,5')
+    expect(block()?.textContent).toContain(`${copy.decision}Admis`)
+  })
+
+  it('says a failed year fails, in words', async () => {
+    renderReleve({ client: fakeClient({ getAnnualReport: vi.fn(async () => annualReport({ average: 9.999 })) }) })
+    await reached('ready')
+
+    expect(block()?.getAttribute('data-result')).toBe('fail')
+    expect(block()?.querySelector('.average-verdict')?.textContent).toBe(messages.fr.grades.fail)
+    expect(block()?.textContent).toContain('9,99')
+  })
+
+  it('keeps the decision, and gives no verdict, for a year MESRS left without an average', async () => {
+    renderReleve({ client: fakeClient({ getAnnualReport: vi.fn(async () => annualReport({ average: null })) }) })
+    await reached('ready')
+
+    expect(block()).toBeNull()
+    expect(summary().textContent).toContain(`${copy.annual}${copy.notProvided}`)
+    expect(summary().textContent).toContain(`${copy.decision}Admis`)
+    expect(within(summary()).queryByText(messages.fr.grades.fail)).toBeNull()
+  })
+
+  it('says so, with no ink block, when there is no annual report', async () => {
+    renderReleve({ client: fakeClient({ getAnnualReport: vi.fn(async () => null) }) })
+    await reached('ready')
+
+    expect(block()).toBeNull()
+    expect(within(summary()).getByText(copy.noAnnual)).toBeTruthy()
+  })
+
+  it('shows pass and fail words beside the figures, not to a screen reader alone', async () => {
+    renderReleve()
+    await reached('ready')
+
+    const table = screen.getByRole('table', { name: 'Semestre 1 — Licence 2' })
+    for (const result of table.querySelectorAll('[data-result]')) {
+      expect(result.querySelector('.grade-word')).toBeTruthy()
+    }
+  })
+
+  it('simulates with the same words, and re-reads the verdict as a mark is typed', async () => {
+    renderReleve({ client: fakeClient({ listPeriodReports: vi.fn(async () => [periodReport('Semestre 1')]) }) })
+    await reached('ready')
+    // Releve loads the simulator with a dynamic import. Cold, vite-node transforms it and its
+    // imports on first use, which under a loaded full-suite run can outlast findBy's 1 s default.
+    // Warming the module here (the test's own 30 s budget) leaves only a cached import to await.
+    await import('./ReleveSimulator')
+    fireEvent.click(screen.getByRole('button', { name: messages.fr.simulator.open }))
+
+    const simulator = await screen.findByRole('region', { name: messages.fr.simulator.title })
+    const input = within(simulator).getAllByRole('textbox')[0] as HTMLInputElement
+    const row = input.closest('li') as HTMLElement
+    expect(row.querySelector('[data-result="pass"]')?.textContent).toBe(messages.fr.grades.pass)
+
+    fireEvent.input(input, { target: { value: '4' } })
+
+    await waitFor(() =>
+      expect(row.querySelector('[data-result="fail"]')?.textContent).toBe(messages.fr.grades.fail),
+    )
+    expect(simulator.textContent).toContain(`4 ${messages.fr.grades.fail}`)
+  })
+
+  it('writes and reads the simulator marks with the locale decimal comma', async () => {
+    renderReleve({ client: fakeClient({ listPeriodReports: vi.fn(async () => [periodReport('Semestre 1')]) }) })
+    await reached('ready')
+    await import('./ReleveSimulator')
+    fireEvent.click(screen.getByRole('button', { name: messages.fr.simulator.open }))
+
+    const simulator = await screen.findByRole('region', { name: messages.fr.simulator.title })
+    const input = within(simulator).getAllByRole('textbox')[0] as HTMLInputElement
+    expect(input.getAttribute('inputmode')).toBe('decimal')
+    expect(input.type).toBe('text')
+    // A mark from the transcript is written as the page writes it, never with the browser's dot.
+    expect(input.value).not.toContain('.')
+
+    // Mid-typing the comma stays where the student put it.
+    fireEvent.input(input, { target: { value: '12,' } })
+    expect(input.value).toBe('12,')
+    fireEvent.input(input, { target: { value: '12,88' } })
+    expect(input.value).toBe('12,88')
+    const row = input.closest('li') as HTMLElement
+    await waitFor(() => expect(row.querySelector('[data-result="pass"]')).toBeTruthy())
+
+    // Leaving the field writes the mark the sheet kept, in the locale's format.
+    fireEvent.input(input, { target: { value: '25' } })
+    fireEvent.blur(input)
+    expect(input.value).toBe('20')
+  })
+})
+
+describe('Relevé without an enrollment', () => {
   it('names the reason and points to Mes inscriptions, without reading a transcript', async () => {
     const client = fakeClient({ getEnrollments: vi.fn(async () => []) })
     renderReleve({ client })
 
     await reached('gated')
-    expect(screen.getByText(interpolate(messages.fr.gates.noEnrolment, { year: CURRENT }))).toBeTruthy()
-    expect(screen.getByRole('link', { name: messages.fr.gates.noEnrolmentAction }).getAttribute('href')).toBe(
+    expect(screen.getByText(interpolate(messages.fr.gates.noEnrollment, { year: CURRENT }))).toBeTruthy()
+    expect(screen.getByRole('link', { name: messages.fr.gates.noEnrollmentAction }).getAttribute('href')).toBe(
       '/fr/inscriptions',
     )
     expect(client.listPeriodReports).not.toHaveBeenCalled()
@@ -327,8 +428,8 @@ describe('Relevé without an enrolment', () => {
     expect(
       screen.getByRole('button', { name: messages.fr.yearSelector.label }).textContent,
     ).toContain('2025-2026')
-    expect(screen.queryByText(messages.fr.gates.historicalYearShort)).toBeNull()
-    expect(screen.queryByRole('button', { name: messages.fr.gates.historicalYearAction })).toBeNull()
+    expect(screen.queryByText('Lecture seule')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Revenir à l’année en cours' })).toBeNull()
     expect(client.listPeriodReports).toHaveBeenCalledWith(UUID, previous.id)
   })
 })

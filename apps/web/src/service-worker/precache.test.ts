@@ -20,6 +20,9 @@ const build = (): BuildEntry[] => [
   entry('favicon.png'),
   entry('cardbg.jpg'),
   entry('print.css'),
+  entry('fonts/bricolage-latin.woff2', 'latin font bytes'),
+  entry('fonts/alexandria-arabic.woff2', 'arabic font bytes'),
+  entry('fonts/OFL-alexandria.txt', 'a licence'),
   entry('sw.js', '// the previous build'),
 ]
 
@@ -38,6 +41,25 @@ describe('the service-worker precache manifest', () => {
     expect(precache).not.toContain('/cardbg.jpg')
     expect(precache).not.toContain('/print.css')
     expect(precache).not.toContain('/sw.js')
+  })
+
+  it('precaches the self-hosted fonts, so a cold offline load keeps its typefaces (#141)', () => {
+    const { precache } = collectPrecache(build())
+
+    expect(precache).toContain('/fonts/bricolage-latin.woff2')
+    expect(precache).toContain('/fonts/alexandria-arabic.woff2')
+    expect(precache).not.toContain('/fonts/OFL-alexandria.txt')
+  })
+
+  it('gives a new cache version when a font file changes, because font names carry no hash (#141)', () => {
+    const replaceFont = (bytes: string): BuildEntry[] =>
+      build().map((item) =>
+        item.path === 'fonts/bricolage-latin.woff2' ? entry(item.path, bytes) : item,
+      )
+
+    expect(collectPrecache(replaceFont('a redrawn font')).version).not.toBe(
+      collectPrecache(build()).version,
+    )
   })
 
   it('never precaches the API, so student data cannot enter the cache', () => {

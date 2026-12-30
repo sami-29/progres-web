@@ -1,16 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { Image, Pressable, View } from 'react-native'
+import { Text } from '../components/Text'
 import type { Locale } from '@progres/i18n'
-import { Notice } from '../components/notices'
-import { colours, radius, space, type } from '../theme'
+import sticker from '../../assets/sticker.png'
+import darkSticker from '../../assets/sticker-dark.png'
+import { GuideField, GuidePage, useGuideFrameStyles } from '../components/GuideFrame'
+import { Notice, SkeletonBlock } from '../components/notices'
+import { radius, space, themedStyles, type, useGuideMode } from '../theme'
 import {
   createCguController,
   type CguClient,
@@ -30,6 +26,9 @@ export interface CguScreenProps {
  * releases the destinations in the same app session.
  */
 export function CguScreen({ client, locale, onAccepted }: CguScreenProps) {
+  const styles = useStyles()
+  const guide = useGuideFrameStyles()
+  const mode = useGuideMode()
   const controller = useMemo(
     () => createCguController({ client, locale, onAccepted }),
     [client, locale, onAccepted],
@@ -49,84 +48,92 @@ export function CguScreen({ client, locale, onAccepted }: CguScreenProps) {
   const busy = model.busy
 
   return (
-    <SafeAreaView style={styles.safe}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        {model.stage === 'loading' ? (
-          <View style={styles.loading}>
-            <ActivityIndicator />
-            <Text role="status" style={styles.note}>
-              {model.loading}
-            </Text>
-          </View>
-        ) : null}
-
+    <GuidePage locale={locale} edges={['top', 'bottom']}>
+      <GuideField locale={locale}>
         {model.stage === 'accepted' || model.stage === 'sent' ? null : (
           <>
-            <Text accessibilityRole="header" style={styles.title}>
-              {model.title}
-            </Text>
+            <Image
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+              source={mode === 'dark' ? darkSticker : sticker}
+              style={styles.sticker}
+              resizeMode="contain"
+            />
+            <View style={[guide.sheet, styles.card]}>
+              <Text accessibilityRole="header" style={styles.title}>
+                {model.title}
+              </Text>
+              <View style={guide.rule} />
 
-            {model.stage === 'error' ? (
-              <Notice
-                message={model.upstreamError}
-                action={model.retry}
-                onAction={() => void controller.load()}
-                tone="error"
-              />
-            ) : null}
-
-            {model.stage === 'offline' ? (
-              <Notice message={model.offline} tone="error" />
-            ) : null}
-
-            {model.stage === 'unconfirmed' ? (
-              <Notice message={model.unconfirmed} tone="error" />
-            ) : null}
-
-            {model.stage === 'idle' || model.stage === 'submitting' ? (
-              <>
-                <Text style={styles.intro}>{model.intro}</Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: busy }}
-                  disabled={busy}
-                  onPress={() => void controller.accept()}
-                  style={[styles.accept, busy ? styles.disabled : null]}
-                >
-                  <Text style={styles.acceptLabel}>{model.accept}</Text>
-                </Pressable>
-                {model.stage === 'submitting' ? (
-                  <Text role="status" style={styles.note}>
-                    {model.submitting}
+              {model.stage === 'loading' ? (
+                <>
+                  <SkeletonBlock height={16} />
+                  <SkeletonBlock height={16} width="70%" />
+                  <SkeletonBlock height={52} />
+                  <Text role="status" style={guide.hiddenTitle}>
+                    {model.loading}
                   </Text>
-                ) : null}
-              </>
-            ) : null}
+                </>
+              ) : null}
+
+              {model.stage === 'error' ? (
+                <Notice
+                  message={model.upstreamError}
+                  action={model.retry}
+                  onAction={() => void controller.load()}
+                  tone="error"
+                />
+              ) : null}
+
+              {model.stage === 'offline' ? (
+                <Notice message={model.offline} tone="error" />
+              ) : null}
+
+              {model.stage === 'unconfirmed' ? (
+                <Notice message={model.unconfirmed} tone="error" />
+              ) : null}
+
+              {model.stage === 'idle' || model.stage === 'submitting' ? (
+                <>
+                  <Text style={styles.intro}>{model.intro}</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: busy }}
+                    disabled={busy}
+                    onPress={() => void controller.accept()}
+                    style={[styles.accept, busy ? styles.disabled : null]}
+                  >
+                    <Text style={[styles.acceptLabel, busy ? styles.disabledLabel : null]}>
+                      {model.accept}
+                    </Text>
+                  </Pressable>
+                  {model.stage === 'submitting' ? (
+                    <Text role="status" style={guide.muted}>
+                      {model.submitting}
+                    </Text>
+                  ) : null}
+                </>
+              ) : null}
+            </View>
           </>
         )}
-      </ScrollView>
-    </SafeAreaView>
+      </GuideField>
+    </GuidePage>
   )
 }
 
-const styles = StyleSheet.create({
-  safe: {
-    backgroundColor: colours.page,
-    flex: 1,
+const useStyles = themedStyles((colours) => ({
+  sticker: {
+    height: 45,
+    width: 45,
   },
-  content: {
-    gap: space.lg,
+  card: {
+    gap: space.md,
     padding: space.lg,
-    paddingBottom: space.xxl,
-  },
-  loading: {
-    alignItems: 'center',
-    gap: space.sm,
-    paddingVertical: space.xxl,
   },
   title: {
     ...type.title,
-    color: colours.green,
+    color: colours.ink,
   },
   intro: {
     ...type.body,
@@ -134,22 +141,20 @@ const styles = StyleSheet.create({
   },
   accept: {
     alignItems: 'center',
-    backgroundColor: colours.green,
-    borderRadius: radius.control,
+    backgroundColor: colours.action,
+    borderRadius: radius.capsule,
     justifyContent: 'center',
     minHeight: 52,
     paddingHorizontal: space.lg,
   },
   acceptLabel: {
-    ...type.body,
-    color: colours.white,
-    fontWeight: '800',
+    ...type.control,
+    color: colours['on-action'],
   },
   disabled: {
-    opacity: 0.5,
+    backgroundColor: colours.disabled,
   },
-  note: {
-    ...type.small,
-    color: colours.muted,
+  disabledLabel: {
+    color: colours.secondary,
   },
-})
+}))

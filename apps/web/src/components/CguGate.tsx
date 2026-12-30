@@ -9,6 +9,7 @@ import { type Locale } from '@progres/i18n'
 import { messages } from '../copy'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { ScreenFrame } from './ScreenFrame'
+import type { CachedStudentReader } from '../session/cachedTerms'
 import { ScreenLoading, cguClasses, rootClass } from './ScreenStates'
 
 /** The three client calls the gate needs; `ProgresClient` satisfies it. */
@@ -37,12 +38,17 @@ export interface CguGateProps {
   readonly frame?: ScreenFrame
   /** Injected in tests; `navigator.onLine` in the browser. */
   readonly isOnline?: () => boolean
+  /**
+   * The student's saved profile. When MESRS cannot be asked, a profile that shows the terms were
+   * accepted releases the screen to its own saved state; no saved answer keeps the offline notice.
+   */
+  readonly cachedStudent?: CachedStudentReader
 }
 
 /** The screen's declared states. `sent` is the 2xx, which enters the shell. */
 type Stage = 'loading' | 'error' | 'offline' | 'idle' | 'submitting' | 'sent' | 'unconfirmed'
 
-export function CguGate({ locale, identity, client, onAccepted, frame, isOnline }: CguGateProps) {
+export function CguGate({ locale, identity, client, onAccepted, frame, isOnline, cachedStudent }: CguGateProps) {
   const copy = messages[locale].cgu
   const online = isOnline ?? (() => navigator.onLine)
 
@@ -57,13 +63,26 @@ export function CguGate({ locale, identity, client, onAccepted, frame, isOnline 
     return online() ? 'error' : 'offline'
   }
 
+  /** The gate cannot ask MESRS: a saved acceptance opens the screen, otherwise the notice stays. */
+  const unreachable = async (): Promise<void> => {
+    if (cachedStudent !== undefined) {
+      try {
+        const saved = await cachedStudent(identity.uuid)
+        if (saved !== null && saved.termsAccepted) {
+          onAccepted(saved)
+          return
+        }
+      } catch {
+        // An unreadable copy is no copy: the notice below stays.
+      }
+    }
+    setStage('offline')
+  }
+
   /** The gate decision itself: an account that has accepted never sees this screen. */
   const load = async (): Promise<void> => {
     setStage('loading')
-    if (!online()) {
-      setStage('offline')
-      return
-    }
+    if (!online()) return unreachable()
     try {
       const read = await client.getStudent(identity.uuid)
       if (read.termsAccepted) {
@@ -73,7 +92,9 @@ export function CguGate({ locale, identity, client, onAccepted, frame, isOnline 
       setStudent(read)
       setStage('idle')
     } catch (error) {
-      setStage(readProblem(error))
+      const problem = readProblem(error)
+      if (problem === 'offline') return unreachable()
+      setStage(problem)
     }
   }
 

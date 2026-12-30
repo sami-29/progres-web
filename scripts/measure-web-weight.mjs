@@ -8,6 +8,10 @@
 // `<link rel=stylesheet>` the page has. Inline `<style>` rules are counted as CSS and removed
 // from the HTML byte count so no byte is counted twice.
 //
+// Self-hosted fonts (`/fonts/*.woff2`) are reported on their own line and are NOT part of the
+// first-load total or the budget (owner decision, #141). They are already compressed, so their
+// size is the file size. The service worker precaches them, so they load once per version.
+//
 // Sizes are per file, compressed individually: gzip level 9, brotli at Node's zlib defaults
 // (quality 11, window 22), which is also the `brotli` CLI default quality.
 //
@@ -140,6 +144,23 @@ const measurePage = (file) => {
   const images = imageFiles.filter((name) => text.includes(name))
   const imageRaw = images.reduce((total, name) => total + statSync(join(dist, name)).size, 0)
 
+  // A font is part of a page when `/fonts/<file>` appears in the HTML (a preload), the inline CSS
+  // or a local stylesheet (the @font-face rules). Reported apart: see the header comment.
+  const fontDir = join(dist, 'fonts')
+  const fontFiles = existsSync(fontDir)
+    ? readdirSync(fontDir).filter((name) => /\.woff2?$/i.test(name))
+    : []
+  const fonts = fontFiles.filter((name) => text.includes(`/fonts/${name}`))
+  const fontSize = (names) => names.reduce((total, name) => total + statSync(join(fontDir, name)).size, 0)
+  const fontRaw = fontSize(fonts)
+  // Only the preloaded face is certain to download; the others load when the page has glyphs in
+  // their `unicode-range`.
+  const preloadedFonts = fonts.filter((name) =>
+    [...html.matchAll(/<link\b[^>]*\brel=["']preload["'][^>]*\bhref=["']([^"']+)["']/gi)].some(
+      (m) => m[1] === `/fonts/${name}`,
+    ),
+  )
+
   const htmlRaw = Buffer.byteLength(htmlWithoutCss)
   const htmlBr = brotli(Buffer.from(htmlWithoutCss))
   const htmlGz = gzip(Buffer.from(htmlWithoutCss))
@@ -161,6 +182,10 @@ const measurePage = (file) => {
     firstLoadGz: jsGz + cssGz + htmlGz,
     imageRaw,
     images,
+    fontRaw,
+    fonts,
+    fontPreloadRaw: fontSize(preloadedFonts),
+    fontPreloaded: preloadedFonts,
     jsFiles: [...jsFiles].map((path) => relative(dist, path).split('\\').join('/')).sort(),
     cssFiles: [...cssFiles].map((path) => relative(dist, path).split('\\').join('/')).sort(),
     remoteCss,
@@ -261,6 +286,22 @@ const printReport = (report) => {
       `third-party stylesheet(s) referenced but not in dist (not counted in bytes/requests): ${[
         ...new Set(pages.flatMap((page) => page.remoteCss)),
       ].join(', ')}`,
+    )
+  }
+  console.log('')
+  console.log(
+    'fonts (self-hosted, precached by the service worker, NOT in the first-load total or the budget, #141):',
+  )
+  const fontGroups = new Map()
+  for (const page of pages.filter((entry) => entry.fontRaw > 0)) {
+    const key = `${page.fonts.join(', ')} | preloaded: ${page.fontPreloaded.join(', ') || 'none'}`
+    const group = fontGroups.get(key) ?? { page, count: 0 }
+    group.count += 1
+    fontGroups.set(key, group)
+  }
+  for (const { page, count } of fontGroups.values()) {
+    console.log(
+      `  ${count} page(s): declared ${kib(page.fontRaw)} KiB (${page.fonts.join(', ')}); preloaded ${kib(page.fontPreloadRaw)} KiB (${page.fontPreloaded.join(', ') || 'none'})`,
     )
   }
   console.log('')

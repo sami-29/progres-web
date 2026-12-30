@@ -32,7 +32,7 @@
     "remember": "Stay signed in on this device",
     "consent": "Send my login to progres.mesrs.dz so this site can load my student record.",
     "consentRequired": "Tick this box to load your record.",
-    "privacyNotice": "Built by Sami Bentaleb, not affiliated with MESRS. Your login goes only to progres.mesrs.dz to display your record. Only your browser keeps the password, if you stay signed in. Your rights of access, correction, and deletion apply.",
+    "privacyNotice": "Built by Sami Bentaleb, not affiliated with MESRS. To reach progres.mesrs.dz, your login passes through Cloudflare and this site's server, which doesn't store it. Only your browser keeps the password, if you stay signed in. Your rights of access, correction, and deletion apply.",
     "or": "or",
     "code": "Six-digit code",
     "codeHint": "Enter the code from your authenticator app.",
@@ -43,8 +43,11 @@
     "tooManyAttempts": "Too many attempts. Wait a few minutes before trying again.",
     "upstreamError": "Sign-in failed. Try again.",
     "offline": "You are offline. Check your connection, then try again.",
-    "demo": "Try demo (no sign-in)",
-    "enteringDemo": "Opening demo…"
+    "demo": "Try the demo",
+    "demoTitle": "See the app before you sign in",
+    "demoBody": "Browse the classes, grades and cards of a made-up student.",
+    "enteringDemo": "Opening demo…",
+    "source": "Read the source code"
   },
   "demo": {
     "banner": "Demo mode (sample data)",
@@ -79,13 +82,10 @@
     "empty": "No enrolment to show"
   },
   "gates": {
-    "noEnrolment": "No enrolment for {{year}}.",
-    "noEnrolmentNoYear": "No enrolment for this academic year.",
-    "noEnrolmentAction": "Choose an enrolment",
-    "historicalYear": "{{year}} — read-only",
-    "historicalYearAction": "Back to the current year",
-    "transportNotActivated": "Transport is not activated for this enrolment.",
-    "historicalYearShort": "Read-only"
+    "noEnrollment": "No enrolment for {{year}}.",
+    "noEnrollmentNoYear": "No enrolment for this academic year.",
+    "noEnrollmentAction": "Choose an enrolment",
+    "transportNotActivated": "Transport is not activated for this enrolment."
   },
   "banner": {
     "offline": "Offline — data from {{date}}",
@@ -122,7 +122,6 @@
   },
   "timetable": {
     "title": "Timetable",
-    "viewGrid": "Week grid",
     "viewList": "List",
     "viewDay": "By day",
     "exportIcs": "Export (.ics)",
@@ -134,10 +133,12 @@
     "offlineDetail": "You are offline. Check your connection, then try again.",
     "cachedStale": "Data from {{date}}",
     "noSession": "No class",
+    "weekFinished": "No more classes this week",
     "dayUnknown": "Day not stated"
   },
   "examSchedule": {
     "title": "Exams",
+    "noUpcoming": "No upcoming exams",
     "empty": "No exam has been published for this enrolment yet.",
     "errorDetail": "Your exams could not be loaded.",
     "offlineDetail": "You are offline. Check your connection, then try again.",
@@ -148,7 +149,6 @@
   },
   "notes": {
     "title": "Grades",
-    "examens": "Exams",
     "controleContinu": "Continuous assessment",
     "period": "Period",
     "empty": "No grades have been published yet.",
@@ -165,7 +165,7 @@
   },
   "accueil": {
     "greeting": "Hello",
-    "enrolment": {
+    "enrollment": {
       "label": "Current enrolment",
       "empty": "No enrolment for this academic year.",
       "choose": "Choose an enrolment"
@@ -179,13 +179,6 @@
     },
     "card": {
       "label": "Student card",
-      "lastName": "Surname",
-      "firstName": "First name",
-      "birth": "Date and place of birth",
-      "domain": "Domain",
-      "field": "Field of study",
-      "matricule": "Matricule",
-      "noPhoto": "No photo on file.",
       "photoAlt": "Photo of {{name}}",
       "noQr": "QR not available.",
       "qrAlt": "Enrolment QR code"
@@ -199,22 +192,13 @@
       "today": "Today's classes",
       "nextExam": "Next exam",
       "startsIn": "In",
-      "day": "day",
-      "days": "days",
+      "remaining": "Left",
+      "average": "Average",
+      "days_one": "day",
+      "days_other": "days",
       "hours": "h",
       "minutes": "min",
       "room": "Room"
-    },
-    "items": {
-      "timetable": "Timetable",
-      "examSchedule": "Exams",
-      "notes": "Grades",
-      "transcript": "Transcript",
-      "situation": "Administrative situation",
-      "discharge": "Clearance",
-      "enrollments": "My enrolments",
-      "transport": "Transport",
-      "accommodation": "Accommodation"
     }
   },
   "releve": {
@@ -243,11 +227,8 @@
     "exclusions": "Exclusions",
     "leave": "Academic leave",
     "debts": "Debts",
-    "attendanceEmpty": "No absence is on record.",
-    "exclusionsEmpty": "No exclusion is on record.",
-    "leaveEmpty": "No academic leave is on record.",
-    "debtsEmpty": "No debt is on record.",
     "unknown": "The detail of this section is not available.",
+    "onRecord": "Something to report",
     "empty": "Nothing to report: no absence, exclusion, leave or debt is on record."
   },
   "transport": {
@@ -275,7 +256,8 @@
     "residence": "Residence",
     "pavilion": "Pavilion",
     "notProvided": "Not provided",
-    "empty": "No accommodation is on record."
+    "empty": "No accommodation is on record.",
+    "onRecord": "Accommodation on record"
   },
   "discharge": {
     "title": "Clearance",
@@ -299,7 +281,6 @@
   },
   "cartes": {
     "title": "Cards",
-    "scan": "Present this code at the entrance.",
     "codeUnavailable": "Code unavailable.",
     "notCached": "Your codes are not saved on this device yet.",
     "openHome": "Open Home",

@@ -111,22 +111,22 @@ export interface ProgresClient {
    * repeated act, and a failure that may have reached MESRS is the screen's Unconfirmed state.
    */
   acceptTerms(uuid: StudentUuid): Promise<void>
-  /** Every enrolment of the student, current year first is the screen's job, not the client's. */
+  /** Every enrollment of the student, current year first is the screen's job, not the client's. */
   getEnrollments(uuid: StudentUuid): Promise<Enrollment[]>
-  /** The group and section of one enrolment; empty when MESRS published none. */
+  /** The group and section of one enrollment; empty when MESRS published none. */
   getGroups(diaId: number): Promise<Group[]>
   /** The academic year MESRS is in, or `null` when it answered nothing usable. */
   getCurrentYear(): Promise<AcademicYear | null>
-  /** The weekly timetable of one enrolment; empty when MESRS published none. */
+  /** The weekly timetable of one enrollment; empty when MESRS published none. */
   getTimetable(diaId: number): Promise<TimetableSession[]>
   /**
-   * The exam schedule of the offer and level the selected enrolment reads; empty when MESRS
-   * published none. It is an offer-level read, not an enrolment-level one.
+   * The exam schedule of the offer and level the selected enrollment reads; empty when MESRS
+   * published none. It is an offer-level read, not an enrollment-level one.
    */
   getExamSchedule(offerId: OfferId, levelId: LevelId): Promise<ExamScheduleEntry[]>
   /** The teaching periods of a level; a grade row's `idPeriode` resolves through this list. */
   getPeriods(levelId: LevelId): Promise<Period[]>
-  /** Exam grades for one enrolment; each row's period is resolved from the period list. */
+  /** Exam grades for one enrollment; each row's period is resolved from the period list. */
   getExamGrades(diaId: number, periods: readonly Period[]): Promise<ExamGrade[]>
   /** Continuous-assessment grades; each row carries its own period label on the wire. */
   getCcGrades(diaId: number): Promise<CcGrade[]>
@@ -154,7 +154,7 @@ export interface ProgresClient {
    * one `onSessionEnded` event. A logout in any tab calls this so a late answer cannot land.
    */
   endSession(): Promise<void>
-  /** Per-period grade reports of one enrolment; an empty answer is no report. */
+  /** Per-period grade reports of one enrollment; an empty answer is no report. */
   listPeriodReports(uuid: StudentUuid, diaId: number): Promise<PeriodReport[]>
   /** The annual report; MESRS answers an array and the client reads its first element. */
   getAnnualReport(uuid: StudentUuid, diaId: number): Promise<AnnualReport | null>
@@ -168,9 +168,9 @@ export interface ProgresClient {
   getAcademicLeave(uuid: StudentUuid): Promise<UncapturedRows | null>
   /** Outstanding fees; the non-empty object shape was never captured. */
   listDebts(uuid: StudentUuid): Promise<UncapturedPayload | null>
-  /** The bus transport request of one enrolment; `null` is no request. */
+  /** The bus transport request of one enrollment; `null` is no request. */
   getTransportRequest(uuid: StudentUuid, diaId: number): Promise<TransportRequest | null>
-  /** The SETRAM transport card of one enrolment; `null` is no card. */
+  /** The SETRAM transport card of one enrollment; `null` is no card. */
   getSetramCard(uuid: StudentUuid, diaId: number): Promise<SetramCard | null>
   /** The wilaya of registration, a bare JSON string upstream. */
   getRegistrationWilaya(diaId: number): Promise<string | null>

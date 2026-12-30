@@ -40,6 +40,17 @@ describe('mobile Relevé', () => {
     expect(view.annual).toEqual({ average: '13.25', credits: '60', decision: 'Admis' })
   })
 
+  it('drops a unit type its name already says, and keeps it where the name is silent', () => {
+    const base = periodReport()
+    const named = { ...base.units[0]!, unit: { fr: 'UE fondamentale 1', ar: 'الوحدة 1' } }
+    const view = releveView('fr', {
+      periods: [periodReport({ units: [named, base.units[0]!] })],
+      annual: null,
+    })
+
+    expect(view.periods[0]?.units.map((unit) => unit.nature)).toEqual([null, 'Fondamentale'])
+  })
+
   it('shows Arabic labels in Arabic and never invents a figure it was not given', () => {
     const view = releveView('ar', {
       periods: [periodReport({ average: null, creditsEarned: null })],

@@ -19,7 +19,7 @@ import {
   type KeyValueStore,
   type QueryKey,
 } from '@progres/hooks/cache'
-import { interpolate, messages } from '@progres/i18n'
+import { formatDate, interpolate, messages } from '@progres/i18n'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createReadOnlyQueryCache } from '../session/queryCache'
@@ -103,7 +103,7 @@ const seedStore = async (seed: Seed = {}): Promise<KeyValueStore> => {
   put(keys.currentYear(), academicYear())
   put(keys.logo(2), seed.logo === undefined ? null : seed.logo)
   put(keys.accommodation(current.id), seed.accommodation === undefined ? [record] : seed.accommodation)
-  put(keys.transport(current.id), seed.transport === undefined ? transportEntry : seed.transport)
+  put(keys.transportFacts(current.id), seed.transport === undefined ? transportEntry : seed.transport)
   await createQueryPersistence({ queryClient: client, store }).save()
   return store
 }
@@ -196,7 +196,7 @@ describe('Cartes', () => {
     const trigger = screen.getByRole('button', { name: messages.fr.yearSelector.label })
     expect(trigger.textContent).toContain(CURRENT)
     expect(card('inscription').textContent).toContain(CURRENT)
-    expect(container.textContent).not.toContain(messages.fr.gates.historicalYearShort)
+    expect(container.textContent).not.toContain('Lecture seule')
 
     fireEvent.click(trigger)
     fireEvent.click(screen.getAllByRole('option')[1] as HTMLElement)
@@ -205,7 +205,7 @@ describe('Cartes', () => {
     expect(
       screen.getByRole('button', { name: messages.fr.yearSelector.label }).textContent,
     ).toContain(previous.yearCode ?? '')
-    // The accommodation held for the current enrolment is not this year's, so no card shows.
+    // The accommodation held for the current enrollment is not this year's, so no card shows.
     expect(document.querySelector('[data-card="accommodation"]')).toBeNull()
   })
 
@@ -240,7 +240,7 @@ describe('Cartes', () => {
 
     const text = main().textContent ?? ''
     for (const line of [
-      copy.scan,
+      'Présentez ce code à l’entrée.',
       copy.codeUnavailable,
       'Licence 2 · ',
       'Résidence A',
@@ -250,7 +250,45 @@ describe('Cartes', () => {
     }
   })
 
-  it('builds every payload from the enrolment uuid in the official form, and the SETRAM code as sent', async () => {
+  it('sets the student’s name on the field, outside the cards and between the year and the pile', async () => {
+    const { container } = await open()
+    await reached('ready')
+
+    const name = container.querySelector('.cartes-name')
+    expect(name?.textContent).toBe('BEN ALI AMINA')
+    expect(name?.classList.contains('guide-display')).toBe(true)
+    // Not a heading: the screen keeps its own title and one heading for each card.
+    expect(name?.tagName).toBe('P')
+    expect(name?.closest('[data-card]')).toBeNull()
+    // Offline, the cached-data banner sits under the year, as on every other screen.
+    expect(container.querySelector('[data-year-bar] + .guide-cached + .cartes-name + .cartes-stack')).not.toBeNull()
+  })
+
+  it('writes the name in the language of the screen, and writes none it does not have', async () => {
+    const arabicScreen = await open({ props: { locale: 'ar' } })
+    await reached('ready')
+    expect(document.querySelector('.cartes-name')?.textContent).toBe('بن علي أمينة')
+    arabicScreen.unmount()
+
+    await open({ seed: { profile: null } })
+    await reached('ready')
+    expect(document.querySelector('.cartes-name')).toBeNull()
+  })
+
+  it('lays the panels and the gate on Guide Map sheets', async () => {
+    const ready = await open()
+    await reached('ready')
+    for (const key of ['setram', 'accommodation']) {
+      expect(card(key).classList.contains('guide-sheet'), key).toBe(true)
+    }
+    ready.unmount()
+
+    await open({ seed: { enrollments: [] } })
+    await reached('gated')
+    expect(main().querySelector('.cartes-gate.guide-sheet')).not.toBeNull()
+  })
+
+  it('builds every payload from the enrollment uuid in the official form, and the SETRAM code as sent', async () => {
     const renderQr = vi.fn(async (_payload: string) => QR)
     await open({ props: { renderQr } })
     await reached('ready')
@@ -291,6 +329,69 @@ describe('Cartes', () => {
       expect(spy, name).not.toHaveBeenCalled()
     }
     await waitFor(() => expect(container.querySelectorAll('img[data-qr]')).toHaveLength(4))
+  })
+
+  it('offline shows the saved cards, not the terms notice, when the saved profile has accepted them', async () => {
+    const gateClient = {
+      restore: vi.fn(async () => identity),
+      getStudent: vi.fn(async () => student),
+      acceptTerms: vi.fn(async () => undefined),
+    }
+    await open({ props: { isOnline: () => false, gateClient } })
+    await reached('ready')
+
+    expect(screen.queryByText(messages.fr.cgu.offline)).toBeNull()
+    expect(gateClient.getStudent).not.toHaveBeenCalled()
+    expect(gateClient.acceptTerms).not.toHaveBeenCalled()
+  })
+
+  it('offline shows the saved cards under the cached-data banner, dated, as other screens do', async () => {
+    await open({ props: { isOnline: () => false } })
+    await reached('ready')
+
+    const banner = await screen.findByRole('status')
+    expect(banner.classList.contains('guide-cached')).toBe(true)
+    expect(banner.textContent).toBe(
+      interpolate(messages.fr.banner.offline, { date: formatDate('fr', Date.now()) }),
+    )
+    expect(shown()).toEqual(['inscription', 'transport', 'setram', 'accommodation'])
+  })
+
+  it('online shows the dated banner when a live read fails over the copy, and none when every read lands', async () => {
+    const failing = liveClient({
+      getSetramCard: vi.fn(async () => {
+        throw new Error('down')
+      }),
+    })
+    await open({ props: { client: failing, isOnline: () => true, gateClient: null } })
+    await waitFor(() => expect(failing.getSetramCard).toHaveBeenCalled())
+
+    const banner = await screen.findByRole('status')
+    expect(banner.textContent).toBe(
+      interpolate(messages.fr.banner.stale, { date: formatDate('fr', Date.now()) }),
+    )
+    cleanup()
+
+    const landing = liveClient()
+    await open({ props: { client: landing, isOnline: () => true, gateClient: null } })
+    await waitFor(() => expect(landing.listAccommodationRequests).toHaveBeenCalled())
+    await reached('ready')
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('offline still blocks on the terms notice when no saved profile shows acceptance', async () => {
+    const gateClient = {
+      restore: vi.fn(async () => identity),
+      getStudent: vi.fn(async () => student),
+      acceptTerms: vi.fn(async () => undefined),
+    }
+    await open({
+      seed: { profile: { ...student, termsAccepted: false } },
+      props: { isOnline: () => false, gateClient },
+    })
+
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(messages.fr.cgu.offline))
+    expect(main().getAttribute('data-state')).toBe('offline')
   })
 
   it('never reaches the network through the real client while offline', async () => {
@@ -414,7 +515,7 @@ describe('Cartes', () => {
     expect(card('accommodation').textContent).toContain(copy.accommodation.title)
   })
 
-  it('hides the accommodation card when the enrolment has no record', async () => {
+  it('hides the accommodation card when the enrollment has no record', async () => {
     for (const accommodation of [[], null]) {
       const { container } = await open({ seed: { accommodation } })
       await reached('ready')
@@ -484,7 +585,7 @@ describe('Cartes', () => {
     expect(card('accommodation').textContent).toContain(copy.codeUnavailable)
   })
 
-  it('reads the persisted year selection, not the first enrolment', async () => {
+  it('reads the persisted year selection, not the first enrollment', async () => {
     const renderQr = vi.fn(async (_payload: string) => QR)
     await open({
       selection: { diaId: previous.id, yearCode: previous.yearCode ?? '' },
@@ -501,16 +602,16 @@ describe('Cartes', () => {
     expect(shown()).toEqual(['inscription'])
   })
 
-  it('gates with the no-enrolment gate and one action when the cached answer is empty', async () => {
+  it('gates with the no-enrollment gate and one action when the cached answer is empty', async () => {
     await open({ seed: { enrollments: [] } })
     await reached('gated')
 
-    expect(main().getAttribute('data-gate')).toBe('no-enrolment')
-    expect(screen.getByText(interpolate(messages.fr.gates.noEnrolment, { year: CURRENT }))).toBeTruthy()
+    expect(main().getAttribute('data-gate')).toBe('no-enrollment')
+    expect(screen.getByText(interpolate(messages.fr.gates.noEnrollment, { year: CURRENT }))).toBeTruthy()
     const links = screen.getAllByRole('link')
     expect(links).toHaveLength(1)
     expect(links[0]?.getAttribute('href')).toBe('/fr/inscriptions')
-    expect(links[0]?.textContent).toBe(messages.fr.gates.noEnrolmentAction)
+    expect(links[0]?.textContent).toBe(messages.fr.gates.noEnrollmentAction)
   })
 
   it('says the codes are not on this device when nothing was ever cached', async () => {

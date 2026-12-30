@@ -7,7 +7,7 @@ import type {
   StudentUuid,
 } from '@progres/client'
 import { messages, pickLocalized, type Locale } from '@progres/i18n'
-import type { FreshnessTier } from '@progres/hooks'
+import { unitNature, type FreshnessTier } from '@progres/hooks'
 import { SCREEN_STATES, type ScreenKind } from './academic'
 
 /** Relevé carries no write: the contract's set, and the gates its frame adds. */
@@ -103,7 +103,7 @@ export function releveView(locale: Locale, data: ReleveData): ReleveView {
 
   const unitOf = (unit: ReportUnit): ReleveUnit => ({
     name: pickLocalized(unit.unit, locale) ?? notProvided,
-    nature: pickLocalized(unit.nature, locale),
+    nature: unitNature(pickLocalized(unit.unit, locale), pickLocalized(unit.nature, locale)),
     average: figure(unit.average, notProvided),
     credits: figure(unit.credits, notProvided),
     creditsEarned: figure(unit.creditsEarned, notProvided),

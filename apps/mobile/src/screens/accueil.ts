@@ -1,10 +1,22 @@
-import type { Enrollment, LocalizedText, Student, StudentUuid } from '@progres/client'
+import type {
+  Enrollment,
+  ExamScheduleEntry,
+  LocalizedText,
+  PeriodReport,
+  ProgresClient,
+  Student,
+  StudentUuid,
+  TimetableSession,
+} from '@progres/client'
 import {
   createStudentKeys,
+  NoLiveSessionError,
   orderEnrollments,
+  resolveFreshnessTier,
   resolveScreenState,
   resolveYearSelection,
   staleTimeFor,
+  type QueryKey,
   type ScreenQueryResult,
   type ScreenState,
   type SessionState,
@@ -12,15 +24,19 @@ import {
   type YearSelectionStore,
 } from '@progres/hooks'
 import { formatDate, interpolate, messages, direction, pickLocalized, type Direction, type Locale } from '@progres/i18n'
-import { buildCardQrPayloads } from '@progres/hooks'
+import { latestAverage } from '@progres/hooks/grades'
 import { cachedStudentKeys } from '../cache/savedCopy'
 import type { MobileRoute } from '../navigation'
-import { fullName, initialsOf } from './identity'
+import { isOfflineFailure } from '../net/connectivity'
+import { fullName } from './identity'
 import { readThroughCache, type MobileQueryClient } from './read'
-import { qrSymbol, type QrSymbol } from '../qr'
+import { RELEVE_TIER } from './releve'
 
 /** The reads Accueil needs; `ProgresClient` satisfies it. */
-export interface AccueilClient {
+export interface AccueilClient extends Pick<
+  ProgresClient,
+  'session' | 'getTimetable' | 'getExamSchedule' | 'listPeriodReports'
+> {
   getStudent(uuid: StudentUuid): Promise<Student>
   getStudentPhoto(uuid: StudentUuid): Promise<string | null>
   getEnrollments(uuid: StudentUuid): Promise<Enrollment[]>
@@ -74,7 +90,7 @@ export interface AccueilAnnouncement {
 }
 
 export interface AccueilGate {
-  readonly reason: 'no-enrolment'
+  readonly reason: 'no-enrollment'
   readonly message: string
   readonly action: string
   readonly route: 'enrollments'
@@ -87,15 +103,12 @@ export type AccueilModel = {
   readonly dir: Direction
   readonly greeting: string
   readonly name: string | null
-  readonly initials: string | null
   readonly photo: string | null
   readonly student: Student | null
   readonly enrollment: Enrollment | null
   readonly enrollmentLevel: string | null
   readonly enrollmentField: string | null
   readonly enrollmentLabel: string
-  /** The enrolment code the student card carries, as a scannable symbol. */
-  readonly cardQr: QrSymbol | null
   readonly yearOptions: readonly AccueilYearOption[]
   readonly currentYearCode: string | null
   readonly selected: YearSelection | null
@@ -111,6 +124,11 @@ export type AccueilModel = {
   readonly banner: string | null
   readonly error: string | null
   readonly retry: string | null
+  readonly schedule: {
+    readonly classes: readonly TimetableSession[]
+    readonly exams: readonly ExamScheduleEntry[]
+    readonly average: ReturnType<typeof latestAverage>
+  } | null
 }
 
 export interface AccueilDeps {
@@ -133,41 +151,34 @@ const ITEM_ROUTES: Record<AccueilGroup['key'], readonly AccueilRoute[]> = {
   services: ['transport', 'hebergement'],
 }
 
-/** The catalogue key each destination's label comes from (the stack route names differ). */
-const LABEL_KEYS: Record<AccueilRoute, keyof Copy['items']> = {
-  timetable: 'timetable',
-  examSchedule: 'examSchedule',
-  notes: 'notes',
-  releve: 'transcript',
-  situation: 'situation',
-  quitus: 'discharge',
-  enrollments: 'enrollments',
-  transport: 'transport',
-  hebergement: 'accommodation',
-  cards: 'enrollments',
-}
-
 const SHORTCUT_ROUTES: readonly AccueilRoute[] = ['timetable', 'notes', 'cards']
 
 type Copy = (typeof messages)[Locale]['accueil']
+
+/** Each row and shortcut is named by the title of the screen it opens, as the web's rows are. */
+const titleOf = (locale: Locale, route: AccueilRoute): string => {
+  const copy = messages[locale]
+  const titles: Record<AccueilRoute, string> = {
+    timetable: copy.timetable.title,
+    examSchedule: copy.examSchedule.title,
+    notes: copy.notes.title,
+    releve: copy.releve.title,
+    situation: copy.situation.title,
+    quitus: copy.discharge.title,
+    enrollments: copy.enrollments.title,
+    transport: copy.transport.title,
+    hebergement: copy.hebergement.title,
+    cards: copy.destinations.cards,
+  }
+  return titles[route]
+}
 
 const groupsOf = (copy: Copy, locale: Locale): readonly AccueilGroup[] =>
   GROUP_KEYS.map((key) => ({
     key,
     title: copy.groups[key],
-    items: ITEM_ROUTES[key].map((route) => ({
-      route,
-      label:
-        route === 'cards'
-          ? messages[locale].destinations.cards
-          : copy.items[LABEL_KEYS[route]],
-    })),
+    items: ITEM_ROUTES[key].map((route) => ({ route, label: titleOf(locale, route) })),
   }))
-
-const shortcutLabel = (copy: Copy, locale: Locale, route: AccueilRoute): string => {
-  if (route === 'cards') return messages[locale].destinations.cards
-  return copy.items[LABEL_KEYS[route]]
-}
 
 const emptyModel = (locale: Locale): AccueilModel => {
   const copy = messages[locale].accueil
@@ -178,21 +189,19 @@ const emptyModel = (locale: Locale): AccueilModel => {
     dir: direction(locale),
     greeting: copy.greeting,
     name: null,
-    initials: null,
     photo: null,
     student: null,
     enrollment: null,
     enrollmentLevel: null,
     enrollmentField: null,
-    enrollmentLabel: copy.enrolment.label,
-    cardQr: null,
+    enrollmentLabel: copy.enrollment.label,
     yearOptions: [],
     currentYearCode: null,
     selected: null,
     gate: null,
     shortcuts: SHORTCUT_ROUTES.map((route) => ({
       route,
-      label: shortcutLabel(copy, locale, route),
+      label: titleOf(locale, route),
     })),
     groups: groupsOf(copy, locale),
     announcements: {
@@ -204,6 +213,7 @@ const emptyModel = (locale: Locale): AccueilModel => {
     banner: null,
     error: null,
     retry: null,
+    schedule: null,
   }
 }
 
@@ -233,7 +243,8 @@ const announcementView = (
   // A failed banner is non-blocking: the screen keeps everything else, and only the banner
   // offers a retry. Data that already arrived stays shown even if a refetch failed.
   if (query.status === 'error' && items.length === 0) return view('error', copy.error, copy.retry)
-  if (items.length === 0) return view('empty', copy.empty, null)
+  // No announcement is no block at all: nothing to say, heading included (spec 2026-12-09, item 12).
+  if (items.length === 0) return view('empty', null, null)
   return view('ready', null, null)
 }
 
@@ -302,7 +313,7 @@ export async function loadAccueil(deps: AccueilDeps): Promise<AccueilModel> {
   const selected =
     selection === null ? null : (ordered.find((entry) => entry.id === selection.diaId) ?? null)
 
-  const noEnrolment = enrollmentsRead.status === 'success' && ordered.length === 0
+  const noEnrollment = enrollmentsRead.status === 'success' && ordered.length === 0
   const resolved = resolveScreenState<readonly Enrollment[]>({
     query: enrollmentsRead,
     session,
@@ -310,33 +321,22 @@ export async function loadAccueil(deps: AccueilDeps): Promise<AccueilModel> {
     now,
     staleTime,
     platform: 'mobile',
-    gate: noEnrolment ? { reason: 'no-enrolment' } : null,
+    gate: noEnrollment ? { reason: 'no-enrollment' } : null,
   })
 
   const student = studentRead.data ?? null
   const photo = photoRead.data ?? null
   const name = student === null ? null : fullName(student, locale)
-  const initials = name === null ? null : initialsOf(name)
-
-  const cardPayload = buildCardQrPayloads(selected).inscription
-  let cardQr: QrSymbol | null = null
-  if (cardPayload !== null) {
-    try {
-      cardQr = qrSymbol(cardPayload)
-    } catch {
-      cardQr = null
-    }
-  }
 
   const gate: AccueilGate | null =
-    resolved.kind === 'gated' && resolved.reason === 'no-enrolment'
+    resolved.kind === 'gated' && resolved.reason === 'no-enrollment'
       ? {
-          reason: 'no-enrolment',
+          reason: 'no-enrollment',
           message:
             currentYearCode === null
-              ? copy.gates.noEnrolmentNoYear
-              : interpolate(copy.gates.noEnrolment, { year: currentYearCode }),
-          action: copy.gates.noEnrolmentAction,
+              ? copy.gates.noEnrollmentNoYear
+              : interpolate(copy.gates.noEnrollment, { year: currentYearCode }),
+          action: copy.gates.noEnrollmentAction,
           route: 'enrollments',
         }
       : null
@@ -353,15 +353,13 @@ export async function loadAccueil(deps: AccueilDeps): Promise<AccueilModel> {
     dir: direction(locale),
     greeting: self.greeting,
     name,
-    initials,
     photo,
     student,
     enrollment: selected,
     selected: selection,
     enrollmentLevel: pickLocalized(selected?.level, locale),
     enrollmentField: pickLocalized(selected?.program.field, locale),
-    enrollmentLabel: self.enrolment.label,
-    cardQr,
+    enrollmentLabel: self.enrollment.label,
     yearOptions: ordered.map((entry) => ({
       diaId: entry.id,
       yearCode: entry.yearCode,
@@ -371,13 +369,68 @@ export async function loadAccueil(deps: AccueilDeps): Promise<AccueilModel> {
     gate,
     shortcuts: SHORTCUT_ROUTES.map((route) => ({
       route,
-      label: shortcutLabel(self, locale, route),
+      label: titleOf(locale, route),
     })),
     groups: groupsOf(self, locale),
     announcements: announcementView(announcementsRead, locale),
     banner,
     error: resolved.kind === 'error' ? copy.state.error : null,
     retry: resolved.kind === 'error' ? copy.state.retry : null,
+    schedule: null,
+  }
+}
+
+/** Use the same enrollment keys as the three full screens, including when reading a Saved copy. */
+async function loadSchedule(deps: AccueilDeps, model: AccueilModel): Promise<AccueilModel> {
+  const { enrollment, uuid, currentYearCode } = model
+  if (enrollment === null || uuid === null) return model
+  const { client, queryClient, session, locale } = deps
+  const copy = messages[locale]
+  const keys = createStudentKeys(uuid)
+  const { id: diaId, yearCode, offer } = enrollment
+  const scope = { diaId, yearCode }
+  const staleTime = staleTimeFor(resolveFreshnessTier('slow', yearCode, currentYearCode))
+  const reportsStaleTime = staleTimeFor(resolveFreshnessTier(RELEVE_TIER, yearCode, currentYearCode))
+
+  const read = <T>(key: QueryKey, fetch: () => Promise<T>, freshness = staleTime) =>
+    readThroughCache({
+      key,
+      queryClient,
+      session,
+      staleTime: freshness,
+      fetch: () => {
+        if (client.session()?.uuid.toLowerCase() !== keys.uuid) throw new NoLiveSessionError()
+        return fetch()
+      },
+    })
+
+  const [classes, exams, reports] = await Promise.all([
+    read(keys.timetable(diaId), () => client.getTimetable(diaId)),
+    read(keys.examSchedule(scope), () => {
+      const { id, levelId } = offer
+      return id === null || levelId === null ? Promise.resolve([]) : client.getExamSchedule(id, levelId)
+    }),
+    read(keys.bilan(scope), () => client.listPeriodReports(uuid, diaId), reportsStaleTime),
+  ])
+
+  const stale = [classes, exams].filter((read) => read.status === 'error' && read.data?.length)
+  const offline = stale.some(({ error }) => isOfflineFailure(error))
+  const fetchedAt = stale.length > 0 ? Math.min(...stale.map((read) => read.dataUpdatedAt ?? 0)) : null
+  const banner = fetchedAt === null
+    ? null
+    : interpolate(offline ? copy.banner.offline : copy.banner.stale, {
+        date: formatDate(locale, fetchedAt),
+      })
+
+  return {
+    ...model,
+    state: banner !== null && model.state === 'ready' ? 'cached' : model.state,
+    banner: model.banner ?? banner,
+    schedule: {
+      classes: classes.data ?? [],
+      exams: exams.data ?? [],
+      average: latestAverage(reports.data ?? []),
+    },
   }
 }
 
@@ -385,7 +438,7 @@ export interface AccueilController {
   model(): AccueilModel
   subscribe(listener: (model: AccueilModel) => void): () => void
   load(): Promise<AccueilModel>
-  /** Writes the one persisted year selection, then re-reads the screen for that enrolment. */
+  /** Writes the one persisted year selection, then re-reads the screen for that enrollment. */
   selectYear(diaId: number): Promise<AccueilModel>
 }
 
@@ -406,7 +459,17 @@ export function createAccueil(deps: AccueilDeps): AccueilController {
 
   const load = (): Promise<AccueilModel> => {
     const mine = (started += 1)
-    latest = loadAccueil(deps).then((next) => {
+    latest = loadAccueil(deps).then(async (base) => {
+      if (mine !== started) return model
+      if (base.enrollment === null) {
+        set(base)
+        return model
+      }
+      set({
+        ...base,
+        schedule: model.enrollment?.id === base.enrollment.id ? model.schedule : null,
+      })
+      const next = await loadSchedule(deps, base)
       if (mine === started) set(next)
       return model
     })

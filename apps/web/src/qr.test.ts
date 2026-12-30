@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { qrDataUrl } from './qr'
 
-const PAYLOAD = '/checkInscription/enrolment-12'
+const PAYLOAD = '/checkInscription/enrollment-12'
 
 describe('the QR image', () => {
   it('draws the code as an SVG data URL, so a card renders it as an image', async () => {

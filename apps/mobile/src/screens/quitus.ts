@@ -1,9 +1,10 @@
 import type { Discharge, DischargeStatus } from '@progres/client'
 import { messages, type Locale } from '@progres/i18n'
 import type { FreshnessTier } from '@progres/hooks'
+import { overallDischarge } from '@progres/hooks/discharge'
 import { SCREEN_STATES, type ScreenKind } from './academic'
 
-/** The certificate has no write and no data gate: the contract's set plus the enrolment gate. */
+/** The certificate has no write and no data gate: the contract's set plus the enrollment gate. */
 export const QUITUS_STATES: readonly ScreenKind[] = SCREEN_STATES
 
 /** The discharge is Slow: it changes on administrative action, not within a session. */
@@ -24,12 +25,16 @@ export interface QuitusRow {
   readonly level: DischargeLevelName
   readonly label: string
   readonly status: string
+  /** A cleared level is only its name; the two others carry their status on a capsule. */
+  readonly state: DischargeStatus
   /** The rejection motif is upstream data: shown as sent, in its own script. */
   readonly reason: string | null
 }
 
 export interface QuitusView {
   readonly reasonLabel: string
+  /** The certificate as a whole, in one sentence. */
+  readonly standing: string
   readonly rows: readonly QuitusRow[]
 }
 
@@ -51,13 +56,17 @@ export const quitusText = (locale: Locale): QuitusText => ({
 export function quitusView(locale: Locale, discharge: Discharge): QuitusView {
   const copy = messages[locale].discharge
   const statusOf = (status: DischargeStatus): string => copy[status]
+  const overall = overallDischarge(discharge)
 
   return {
     reasonLabel: copy.reason,
+    // "Cleared" is a sentence of its own; the other two need the title.
+    standing: overall === 'cleared' ? copy.cleared : `${copy.title}\n${copy[overall]}`,
     rows: DISCHARGE_LEVELS.map((level) => ({
       level,
       label: copy[level],
       status: statusOf(discharge[level].status),
+      state: discharge[level].status,
       reason: discharge[level].rejectionReason,
     })),
   }

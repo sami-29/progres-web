@@ -1,4 +1,5 @@
 import { LOCALES, loadCatalog, messages as catalogs, type Locale } from '@progres/i18n'
+import type { ScreenName } from './routes'
 import { scriptJson } from './scriptJson'
 
 type Catalogs = typeof catalogs
@@ -6,16 +7,48 @@ type Catalogs = typeof catalogs
 /** The inline JSON element the shell writes: the page's own catalog and nothing else. */
 export const MESSAGES_ELEMENT_ID = 'progres-messages'
 
-/** One locale's catalog as JSON that cannot end the `<script>` element holding it. */
-export const catalogJson = (locale: Locale): string => scriptJson(catalogs[locale])
-
 /**
- * One locale's catalog without the sections no island on the page can read, so a screen does not
- * carry another screen's text in its HTML. The sign-in copy ships only on the sign-in page: it is
- * the largest section nothing else reads, and every kilobyte of the catalog is in every page.
+ * One locale's catalog, as JSON that cannot end the `<script>` element holding it, without the
+ * sections no island on the page reads: every kilobyte of the catalog is in every page.
  */
 export const catalogJsonWithout = (locale: Locale, omit: readonly string[]): string =>
   scriptJson(Object.fromEntries(Object.entries(catalogs[locale]).filter(([key]) => !omit.includes(key))))
+
+/**
+ * The sections one screen's island alone reads, against the screens that read them. A section not
+ * listed ships on every page; `copy.test.ts` walks each island's imports to keep this honest.
+ */
+const SECTION_SCREENS: Readonly<Partial<Record<keyof Catalogs['fr'], readonly ScreenName[]>>> = {
+  accueil: ['home', 'timetable', 'examSchedule', 'cards'],
+  appealWrite: ['gradeDetail'],
+  cartes: ['cards'],
+  destinations: ['home'],
+  discharge: ['discharge'],
+  enrollments: ['enrollments'],
+  examSchedule: ['examSchedule'],
+  gradeDetail: ['notes', 'gradeDetail'],
+  grades: ['home', 'notes', 'gradeDetail', 'transcript'],
+  hebergement: ['accommodation'],
+  languages: ['profile'],
+  nav: [],
+  notes: ['home', 'notes', 'gradeDetail', 'transcript'],
+  profil: ['profile'],
+  releve: ['transcript'],
+  savedCopy: [],
+  signIn: ['signIn'],
+  simulator: ['transcript'],
+  situation: ['situation'],
+  timetable: ['home', 'timetable'],
+  transport: ['transport'],
+}
+
+/** What a page leaves out of its catalog. Connexion can switch language, so it keeps everything. */
+export const unusedSections = (screen: ScreenName): string[] =>
+  screen === 'signIn'
+    ? []
+    : Object.entries(SECTION_SCREENS)
+        .filter(([, screens]) => !screens.includes(screen))
+        .map(([section]) => section)
 
 const isLocale = (value: string | undefined): value is Locale =>
   LOCALES.some((locale) => locale === value)

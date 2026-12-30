@@ -17,10 +17,23 @@ import {
   YEAR_SELECTION_STORAGE_KEY,
   type KeyValueStore,
 } from '@progres/hooks'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createWebQueryCache } from '../session/queryCache'
 import { ExamSchedule, type ExamScheduleClient, type ExamScheduleProps } from './ExamSchedule'
+
+// Counts the date headings drawn: only a render of the whole schedule draws them.
+const dayHeadings = vi.hoisted(() => ({ calls: 0 }))
+vi.mock('@progres/i18n', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@progres/i18n')>()
+  return {
+    ...original,
+    formatDayHeading: (...args: Parameters<typeof original.formatDayHeading>) => {
+      dayHeadings.calls += 1
+      return original.formatDayHeading(...args)
+    },
+  }
+})
 import { moduleColour } from './moduleColour'
 import { moduleMarks, rowNaming } from './moduleMark.fixtures'
 import { Timetable, type TimetableClient } from './Timetable'
@@ -40,7 +53,7 @@ const identity: SessionIdentity = {
 
 const enrollment = (id: number, yearCode: string, offerId: number | null = 10): Enrollment => ({
   id: asEnrollmentId(id),
-  uuid: asEnrollmentUuid(`enrolment-${id}`),
+  uuid: asEnrollmentUuid(`enrollment-${id}`),
   yearCode,
   level: { fr: 'Licence 2', ar: 'ليسانس 2' },
   offer: { id: offerId === null ? null : asOfferId(offerId), levelId: asLevelId(2) },
@@ -120,11 +133,82 @@ const rowTexts = (scope: Element | null) =>
   [...(scope?.querySelectorAll('li') ?? [])].map((item) => item.textContent ?? '')
 
 afterEach(() => {
+  vi.useRealTimers()
   cleanup()
   localStorage.clear()
+  vi.restoreAllMocks()
 })
 
 describe('Planning examens', () => {
+  it('counts down to the first upcoming exam on the Algiers clock', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-01-12T07:30:00+01:00'))
+    const { container } = renderScreen({
+      client: fakeClient({
+        getExamSchedule: async () => [
+          exam({ startsAt: '11:00' }),
+          exam({ startsAt: '07:00' }),
+          exam({ module: { fr: 'Physique', ar: null } }),
+        ],
+      }),
+    })
+
+    await waitFor(() => expect(state()).toBe('ready'))
+    const lead = container.querySelector('.guide-field-content')
+    expect(lead?.textContent).toContain('Physique')
+    expect(lead?.textContent).toMatch(/Prochain examen dans\s*1h30min/)
+  })
+
+  it('ticks only the countdown each second, never the whole schedule', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const start = Date.parse('2027-01-12T07:30:00+01:00')
+    const now = vi.spyOn(Date, 'now').mockReturnValue(start)
+    const { container } = renderScreen({
+      client: fakeClient({ getExamSchedule: async () => [exam({ startsAt: '09:00' })] }),
+    })
+    await waitFor(() => expect(state()).toBe('ready'))
+    // Preact runs a new component's effects after the next paint, on a real timer, so the
+    // countdown's interval joins the fake clock only a moment after the screen is ready. Advancing
+    // before then would tick nothing. Only the countdown owns a fake interval here.
+    await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1))
+    const countdown = () => container.querySelector('.countdown')?.textContent
+    expect(countdown()).toMatch(/1h30min/)
+    const drawn = dayHeadings.calls
+
+    now.mockReturnValue(start + 60_000)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(countdown()).toMatch(/1h29min/)
+    expect(dayHeadings.calls).toBe(drawn)
+  })
+
+  it('says when there is no upcoming exam and keeps past sittings readable', async () => {
+    renderScreen({
+      client: fakeClient({ getExamSchedule: async () => [exam({ date: '2020-01-14' })] }),
+    })
+
+    await waitFor(() => expect(state()).toBe('ready'))
+    expect(screen.getByText('Aucun examen à venir')).toBeTruthy()
+    expect(screen.getByText('Analyse')).toBeTruthy()
+  })
+
+  it('puts a later sitting with no time on the field, without a countdown', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-01-12T07:30:00+01:00'))
+    const { container } = renderScreen({
+      client: fakeClient({
+        getExamSchedule: async () => [
+          exam({ date: '2027-01-11', startsAt: null, module: { fr: 'Passé', ar: null } }),
+          exam({ date: '2027-01-20', startsAt: null, module: { fr: 'Chimie', ar: null } }),
+          exam({ date: '2027-01-12', startsAt: null, module: { fr: 'Physique', ar: null } }),
+        ],
+      }),
+    })
+
+    await waitFor(() => expect(state()).toBe('ready'))
+    const lead = container.querySelector('.guide-field-content')
+    expect(lead?.textContent).toContain('Physique')
+    expect(lead?.querySelector('.countdown')).toBeNull()
+    expect(screen.queryByText('Aucun examen à venir')).toBeNull()
+  })
+
   it('groups the exams by date, then by period within that date', async () => {
     const { container } = renderScreen({
       client: fakeClient({
@@ -250,7 +334,7 @@ describe('Planning examens', () => {
   )
 
   it('removes the dangling hyphen from a subject and preserves its internal hyphen', async () => {
-    renderScreen({
+    const { container } = renderScreen({
       client: fakeClient({
         getExamSchedule: vi.fn(async () => [
           exam({ module: { fr: 'Micro-économie - ', ar: null } }),
@@ -258,7 +342,9 @@ describe('Planning examens', () => {
       }),
     })
 
-    expect(await screen.findByText('Micro-économie')).toBeTruthy()
+    await waitFor(() => expect(state()).toBe('ready'))
+    const list = within(container.querySelector('[data-view="dates"]') as HTMLElement)
+    expect(list.getByText('Micro-économie')).toBeTruthy()
     expect(screen.queryByText('Micro-économie -')).toBeNull()
   })
 
@@ -285,14 +371,14 @@ describe('Planning examens', () => {
     expect(screen.queryByRole('button', { name: copy.state.retry })).toBeNull()
   })
 
-  it('reads the schedule of the selected enrolment’s offer and level', async () => {
+  it('reads the schedule of the selected enrollment’s offer and level', async () => {
     const { client } = renderScreen()
 
     await waitFor(() => expect(state()).toBe('ready'))
     expect(client.getExamSchedule).toHaveBeenCalledWith(asOfferId(10), asLevelId(2))
   })
 
-  it('shows the declared empty state when the enrolment carries no offer to read', async () => {
+  it('shows the declared empty state when the enrollment carries no offer to read', async () => {
     const { client } = renderScreen({
       client: fakeClient({ getEnrollments: vi.fn(async () => [enrollment(12, CURRENT, null)]) }),
     })
@@ -387,7 +473,7 @@ describe('Planning examens', () => {
     expect(container.querySelector('[data-gate]')).toBeNull()
     const trigger = screen.getByRole('button', { name: copy.yearSelector.label })
     expect(trigger.textContent).toContain(PREVIOUS)
-    expect(container.textContent).not.toContain(copy.gates.historicalYearShort)
+    expect(container.textContent).not.toContain('Lecture seule')
     expect(getExamSchedule).toHaveBeenCalledWith(asOfferId(11), asLevelId(2))
     expect(container.textContent).toContain('Béton armé')
 
@@ -422,13 +508,13 @@ describe('Planning examens', () => {
     expect(screen.queryByRole('button', { name: copy.state.retry })).toBeNull()
   })
 
-  it('shows the no-enrolment gate and reads no schedule at all', async () => {
+  it('shows the no-enrollment gate and reads no schedule at all', async () => {
     const { client, container } = renderScreen({
       client: fakeClient({ getEnrollments: vi.fn(async () => []) }),
     })
 
     await waitFor(() => expect(state()).toBe('gated'))
-    expect(container.querySelector('[data-gate="no-enrolment"]')?.textContent).toContain(CURRENT)
+    expect(container.querySelector('[data-gate="no-enrollment"]')?.textContent).toContain(CURRENT)
     expect(client.getExamSchedule).not.toHaveBeenCalled()
   })
 

@@ -4,21 +4,31 @@ import { UpdatePrompt } from '../components/UpdatePrompt'
 import { Wordmark } from '../components/Wordmark'
 import { CREST_ASSETS } from '../crest'
 import { Icon, type IconName } from '../icons'
-import { MESSAGES_ELEMENT_ID, catalogJson, catalogJsonWithout } from '../copy'
+import { MESSAGES_ELEMENT_ID, catalogJsonWithout, unusedSections } from '../copy'
 import { destinationLinks, destinationOf, type Destination } from '../navigation'
 import { href, type ScreenName } from '../routes'
 import { guardsSession, signedOutRedirectScript } from '../session/headGuard'
 import {
-  academicCss,
   baseCss,
   compactCss,
+  enrollmentsCss,
+  examScheduleCss,
   gateCss,
+  gradeDetailCss,
+  guideCoreCss,
+  guideMapCss,
+  hebergementCss,
+  notesCss,
+  profilCss,
+  quitusCss,
   screenFrameCss,
   shellNavCss,
-  shipsAcademicCss,
   shipsGateCss,
+  shipsGuideBlocks,
+  situationCss,
   stateCss,
   timetableCss,
+  transportCss,
   updatePromptCss,
 } from '../styles/theme'
 import type { Locale } from '@progres/i18n'
@@ -44,6 +54,12 @@ const icons: Record<Destination, IconName> = {
 }
 const CARRY_QUERY_SCRIPT =
   "(function(){var q=location.search+location.hash;if(!q)return;document.querySelectorAll('.lang-switch a').forEach(function(a){a.href=a.getAttribute('href').split(/[?#]/)[0]+q})})()"
+// What a shared link shows under the title. It lives here, outside the catalog every page ships.
+const DESCRIPTIONS: Record<Locale, string> = {
+  ar: 'تطبيق طلابي مستقل لمنظومة بروغرس، غير تابع للوزارة.',
+  fr: 'Client étudiant indépendant pour Progres, non affilié au MESRS.',
+  en: 'Independent student client for Progres, not affiliated with MESRS.',
+}
 const LOCALE_LABELS: Record<Locale, string> = { ar: 'العربية', fr: 'FR', en: 'EN' }
 // Every page but Connexion leaves for Connexion before it paints when no live Session is stored.
 const guard = guardsSession(screen) ? signedOutRedirectScript(href(locale, 'signIn')) : null
@@ -56,12 +72,13 @@ const guard = guardsSession(screen) ? signedOutRedirectScript(href(locale, 'sign
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     {guard === null ? null : <script is:inline data-session-guard set:html={guard}></script>}
     <title>{title}</title>
-    <meta name="description" content={copy.ministry} />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <meta name="description" content={DESCRIPTIONS[locale]} />
     <link
-      href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap"
-      rel="stylesheet"
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      crossorigin
+      href={locale === 'ar' ? '/fonts/alexandria-arabic.woff2' : '/fonts/bricolage-latin.woff2'}
     />
     <link rel="icon" href={CREST_ASSETS.favicon.href} type="image/png" />
     <link rel="stylesheet" href="/print.css" media="print" />
@@ -73,25 +90,50 @@ const guard = guardsSession(screen) ? signedOutRedirectScript(href(locale, 'sign
     {shipsGateCss(screen) ? (
       <style is:global set:html={compactCss(stateCss)}></style>
     ) : null}
-    {shipsAcademicCss(screen) ? (
-      <style is:global set:html={compactCss(academicCss)}></style>
-    ) : null}
     {screen === 'timetable' ? (
       <style is:global set:html={compactCss(timetableCss)}></style>
     ) : null}
     <style is:global set:html={compactCss(shellNavCss)}></style>
     <style is:global set:html={compactCss(updatePromptCss)}></style>
+    <style is:global set:html={compactCss(shipsGuideBlocks(screen) ? guideMapCss : guideCoreCss)}></style>
+    {screen === 'examSchedule' ? (
+      <style is:global set:html={compactCss(examScheduleCss)}></style>
+    ) : null}
+    {screen === 'notes' ? (
+      <style is:global set:html={compactCss(notesCss)}></style>
+    ) : null}
+    {screen === 'gradeDetail' ? (
+      <style is:global set:html={compactCss(gradeDetailCss)}></style>
+    ) : null}
+    {screen === 'profile' ? (
+      <style is:global set:html={compactCss(profilCss)}></style>
+    ) : null}
+    {screen === 'discharge' ? (
+      <style is:global set:html={compactCss(quitusCss)}></style>
+    ) : null}
+    {screen === 'situation' ? (
+      <style is:global set:html={compactCss(situationCss)}></style>
+    ) : null}
+    {screen === 'enrollments' ? (
+      <style is:global set:html={compactCss(enrollmentsCss)}></style>
+    ) : null}
+    {screen === 'transport' ? (
+      <style is:global set:html={compactCss(transportCss)}></style>
+    ) : null}
+    {screen === 'accommodation' ? (
+      <style is:global set:html={compactCss(hebergementCss)}></style>
+    ) : null}
     {/* This page's catalog alone: the islands read it instead of bundling every locale. */}
     <script
       is:inline
       type="application/json"
       id={MESSAGES_ELEMENT_ID}
       data-locale={locale}
-      set:html={screen === 'signIn' ? catalogJson(locale) : catalogJsonWithout(locale, ['signIn'])}
+      set:html={catalogJsonWithout(locale, unusedSections(screen))}
     ></script>
   </head>
   <body>
-    {/* Connexion draws its own masthead inside the island, beside the glass partition. */}
+    {/* Connexion draws its own masthead inside the island, which also holds its language switch. */}
     {screen === 'signIn' ? null : (
       <header class="masthead">
         <div class="masthead-inner">
@@ -132,6 +174,21 @@ const guard = guardsSession(screen) ? signedOutRedirectScript(href(locale, 'sign
         </div>
       </header>
     )}
+    <div class="coast" aria-hidden="true">
+      <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" focusable="false">
+        <path
+          class="coast-wide"
+          fill="currentColor"
+          d="M0 0H905C965 70 1000 175 972 292C946 402 992 488 979 596C966 712 902 792 806 824C694 860 640 922 520 942C400 962 328 906 208 930C118 948 58 986 0 976Z"
+        ></path>
+        {/* A phone has no room beside the field, so its shore turns in partway down instead. */}
+        <path
+          class="coast-phone"
+          fill="currentColor"
+          d="M0 0H1000V520C1000 590 958 628 896 640C808 657 770 700 752 770C734 846 690 912 600 940C488 975 372 930 250 958C150 980 64 998 0 992Z"
+        ></path>
+      </svg>
+    </div>
     <slot />
     <UpdatePrompt client:load locale={locale} />
   </body>

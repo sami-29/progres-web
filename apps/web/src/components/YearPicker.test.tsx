@@ -7,7 +7,7 @@ import { YearPicker } from './YearPicker'
 /** The brand is nominal: a test fixture is allowed to assert an identifier it controls. */
 const UUID = '11111111-1111-4111-8111-111111111111' as StudentUuid
 
-const enrolments = [
+const enrollments = [
   { diaId: 25, yearCode: '2026/2027', label: 'Informatique' },
   { diaId: 18, yearCode: '2025/2026', label: 'Informatique' },
   { diaId: 11, yearCode: '2024/2025', label: 'Mathématiques' },
@@ -19,7 +19,7 @@ describe('the year picker', () => {
       <YearPicker
         locale="fr"
         uuid={UUID}
-        enrollments={enrolments}
+        enrollments={enrollments}
         currentYearCode="2026/2027"
         selected={null}
         onSelect={() => {}}
@@ -34,12 +34,12 @@ describe('the year picker', () => {
     expect(html).not.toContain('<select')
   })
 
-  it('is a fixed label when the student holds one enrolment', () => {
+  it('is a fixed label when the student holds one enrollment', () => {
     const html = render(
       <YearPicker
         locale="fr"
         uuid={UUID}
-        enrollments={[enrolments[0]]}
+        enrollments={[enrollments[0]]}
         currentYearCode="2026/2027"
         selected={null}
         onSelect={() => {}}
@@ -56,7 +56,7 @@ describe('the year picker', () => {
       <YearPicker
         locale="fr"
         uuid={UUID}
-        enrollments={enrolments}
+        enrollments={enrollments}
         currentYearCode="2026/2027"
         selected={historical}
         onSelect={() => {}}
@@ -69,7 +69,7 @@ describe('the year picker', () => {
     expect(html).not.toContain('Lecture seule')
   })
 
-  it('renders nothing without an enrolment', () => {
+  it('renders nothing without an enrollment', () => {
     const html = render(
       <YearPicker
         locale="fr"

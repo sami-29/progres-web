@@ -7,10 +7,10 @@ import { Wordmark } from './Wordmark'
 afterEach(cleanup)
 
 describe('the wordmark', () => {
-  it.each(LOCALES)('names the ministry beneath the product unless the header drops it, in %s', (locale) => {
+  it.each(LOCALES)('names the product alone unless a page asks for the ministry beneath it, in %s', (locale) => {
     const { appName, ministry } = messages[locale]
-    expect(render(<Wordmark locale={locale} />).container.textContent).toBe(`${appName}${ministry}`)
+    expect(render(<Wordmark locale={locale} />).container.textContent).toBe(appName)
     cleanup()
-    expect(render(<Wordmark locale={locale} ministry={false} />).container.textContent).toBe(appName)
+    expect(render(<Wordmark locale={locale} ministry />).container.textContent).toBe(`${appName}${ministry}`)
   })
 })

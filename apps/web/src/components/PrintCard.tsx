@@ -1,23 +1,7 @@
 import type { LocalizedText } from '@progres/client'
 import type { ComponentChildren } from 'preact'
+import { CARD_PRINT, cardArabic as arabic } from '@progres/i18n'
 import { CREST_ASSETS } from '../crest'
-
-/**
- * The words the official MESRS card prints. They are the card's own, in Arabic whatever the
- * site's language, so they live here and not in the locale copy.
- */
-export const CARD_PRINT = {
-  republic: 'الجمهورية الجزائرية الديمقراطية الشعبية',
-  ministry: 'وزارة التعليم العالي والبحث العلمي',
-  studentTitle: 'بطاقة الطالب',
-  transportTitle: 'بطاقة النقل',
-  lastName: 'اللقب',
-  firstName: 'الإسم',
-  birth: 'تاريخ و مكان الميلاد',
-  domain: 'الميدان',
-  field: 'الفرع',
-  year: 'السنة الجامعية',
-} as const
 
 /** The identity facts both cards print. */
 export interface CardIdentity {
@@ -25,9 +9,6 @@ export interface CardIdentity {
   readonly firstName: LocalizedText
   readonly birth: { readonly date: string | null; readonly place: LocalizedText }
 }
-
-/** The card is an Arabic document: Arabic values first, the Latin form beside the names. */
-export const arabic = (text: LocalizedText): string | null => text.ar ?? text.fr
 
 export interface PrintCardProps {
   readonly title: string

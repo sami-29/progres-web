@@ -25,7 +25,7 @@ describe('query keys', () => {
       keys.groups(12),
       keys.timetable(12),
       keys.coefficients(12, 3),
-      keys.transport(12),
+      keys.transportFacts(12),
       keys.accommodation(12),
       keys.discharge(),
       keys.situation({ yearCode: '2025-2026', diaId: 12 }),
@@ -39,8 +39,6 @@ describe('query keys', () => {
       keys.exclusions(12),
       keys.conges(12),
       keys.debts(12),
-      keys.transportRequest(12),
-      keys.transportWilaya(12),
     ]
 
     for (const key of built) {

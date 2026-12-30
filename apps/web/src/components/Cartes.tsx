@@ -1,35 +1,25 @@
-import {
-  type Accommodation,
-  type AcademicYear,
-  type Enrollment,
-  type ProgresClient,
-  type LocalizedText,
-  type SessionIdentity,
-  type SetramCard,
-  type Student,
-  type StudentUuid,
-  type TransportRequest,
-} from '@progres/client'
+import { type LocalizedText, type SessionIdentity } from '@progres/client'
 import {
   browserKeyValueStore,
-  createStudentKeys,
   createYearSelectionStore,
-  isNoStudentKey,
-  orderEnrollments,
-  QUERY_KEY_PREFIX,
-  resolveYearSelection,
-  staleTimeFor,
-  type QueryClient,
-  type QueryKey,
-  type StudentKeys,
   type YearSelection,
   type YearSelectionStore,
 } from '@progres/hooks/cache'
-import { interpolate, pickLocalized, type Locale } from '@progres/i18n'
-import { readableDate } from './readableDate'
+import { formatDate, interpolate, pickLocalized, readableDate, type Locale } from '@progres/i18n'
+import { cachedStudentFrom } from '../session/cachedTerms'
 import { messages } from '../copy'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { accommodationPayload, inscriptionPayload, transportPayload } from '@progres/hooks'
+import {
+  accommodationPayload,
+  confirmedCardsOf,
+  inscriptionPayload,
+  readCardsCopy,
+  refreshCards,
+  transportPayload,
+  type CardsClient,
+  type CardsCopy,
+  type ConfirmedCards,
+} from '@progres/hooks'
 import { qrDataUrl } from '../qr'
 import { href as screenHref } from '../routes'
 import { bootScreen, type Boot, type UnreadableBoot } from '../session/boot'
@@ -38,9 +28,8 @@ import {
   createReadOnlyQueryCache,
   type ReadOnlyQueryCache,
 } from '../session/queryCache'
-import { readWebQuery } from './queryState'
-import { hasSetramCard } from './setramCard'
 import { StudentCard } from './StudentCard'
+import { nameOf } from './studentName'
 import { TransportCard } from './TransportCard'
 import { YearBar } from './YearBar'
 import { frameFor, SCREEN_CLASS } from './ScreenFrame'
@@ -53,26 +42,10 @@ import { frameFor, SCREEN_CLASS } from './ScreenFrame'
 export const CARTES_STATES = ['ready', 'gated'] as const
 
 /**
- * The reads Cartes makes when it is online. Each is optional: a client that cannot answer one
- * leaves that card to the persisted copy, which is all an offline visit has.
+ * The local session read every screen starts with, and the shared plan's live reads. Each is
+ * optional: a read a client cannot make leaves that card to the persisted copy.
  */
-export type CartesLiveReads = Partial<
-  Pick<
-    ProgresClient,
-    | 'getEnrollments'
-    | 'getCurrentYear'
-    | 'getStudent'
-    | 'getStudentPhoto'
-    | 'getEstablishmentLogo'
-    | 'getTransportRequest'
-    | 'getSetramCard'
-    | 'getRegistrationWilaya'
-    | 'listAccommodationRequests'
-  >
->
-
-/** The local session read every screen starts with, and the optional live reads. */
-export interface CartesClient extends CartesLiveReads {
+export interface CartesClient extends CardsClient {
   restore(): Promise<SessionIdentity | null>
 }
 
@@ -101,263 +74,42 @@ type QrKey = (typeof QR_KEYS)[number]
 /** `undefined` is a code still being drawn, `null` one that could not be. */
 type Qr = Partial<Record<QrKey, string | null>>
 
-/** What the Transport screen stores under `keys.transport`: the same three reads, in one entry. */
-interface TransportEntry {
-  readonly request: TransportRequest | null
-  readonly card: SetramCard | null
-  readonly wilaya: string | null
-}
-
 const label = (text: LocalizedText | null, locale: Locale): string =>
   pickLocalized(text, locale) ?? ''
 
-/** One enrolment's facts, read back from the persisted copy. Nothing here came off the wire. */
-interface CachedCopy {
-  /** The student the copy belongs to; the year picker writes its selection under it. */
-  readonly studentUuid: StudentUuid
-  readonly enrollments: readonly Enrollment[]
-  readonly currentYearCode: string | null
-  readonly student: Student | null
-  readonly photo: string | null
-  readonly logo: string | null
-  readonly selected: Enrollment | null
-  readonly accommodation: readonly Accommodation[]
-  /** What the last read of Transport left; `null` when it was never read for this enrolment. */
-  readonly transport: TransportEntry | null
-}
-
 type CartesModel =
   | { readonly kind: 'no-cache' }
-  | { readonly kind: 'no-enrolment'; readonly yearCode: string | null }
-  | { readonly kind: 'ready'; readonly data: CachedCopy }
+  | { readonly kind: 'no-enrollment'; readonly yearCode: string | null }
+  | { readonly kind: 'ready'; readonly data: CardsCopy }
 
 type Payloads = Record<QrKey, string | null>
 
 /**
- * Whose copy the cache holds, read from the cache itself (ADR 0004) and never selected by a
- * caller's uuid. A cache holding two students, or a key that is not a student key, names nobody.
+ * The reads a visit to Cartes makes when it is online, through the shared plan both apps call,
+ * then written to the page's store. The plan refuses a copy that is not this student's.
  */
-type CacheOwner =
-  | { readonly kind: 'empty' }
-  | { readonly kind: 'student'; readonly uuid: string }
-  | { readonly kind: 'mixed' }
-
-const ownerOf = (queryClient: QueryClient): CacheOwner => {
-  let student: string | null = null
-  for (const query of queryClient.getQueryCache().getAll()) {
-    const key: unknown = query.queryKey
-    if (!Array.isArray(key) || key[0] !== QUERY_KEY_PREFIX || typeof key[1] !== 'string') {
-      return { kind: 'mixed' }
-    }
-    // A disabled placeholder key names no student; it is not evidence of a mixed cache.
-    if (isNoStudentKey(key)) continue
-    if (student === null) student = key[1]
-    else if (student !== key[1]) return { kind: 'mixed' }
-  }
-  return student === null ? { kind: 'empty' } : { kind: 'student', uuid: student }
-}
-
-/**
- * The one student the hydrated cache belongs to, or `null`. A live session that names another
- * student is a wipe that was missed, so that copy is refused too.
- */
-const cachedStudentOf = (queryClient: QueryClient, sessionUuid: string | null): string | null => {
-  const owner = ownerOf(queryClient)
-  if (owner.kind !== 'student') return null
-  if (sessionUuid !== null && owner.uuid !== sessionUuid.toLowerCase()) return null
-  return owner.uuid
-}
-
-const selectionOf = async (input: {
-  readonly keys: StudentKeys
-  readonly queryClient: QueryClient
-  readonly store: YearSelectionStore
-}): Promise<{
-  readonly ordered: Enrollment[]
-  readonly currentYearCode: string | null
-  readonly selected: Enrollment | null
-}> => {
-  const rows = input.queryClient.getQueryData<Enrollment[]>(input.keys.enrollments()) ?? []
-  const currentYear =
-    input.queryClient.getQueryData<AcademicYear | null>(input.keys.currentYear()) ?? null
-  const currentYearCode = currentYear?.code ?? null
-  const ordered = orderEnrollments(rows, currentYearCode)
-  const stored = await input.store.read(input.keys.uuid)
-  const selection = resolveYearSelection({
-    uuid: input.keys.uuid,
-    enrollments: ordered,
-    currentYearCode,
-    stored,
-  })
-  const selected =
-    selection === null ? null : (ordered.find((entry) => entry.id === selection.diaId) ?? null)
-  return { ordered, currentYearCode, selected }
-}
-
-/**
- * The persisted copy of the student's own keys, or `null` when this device holds none. A copy
- * that belongs to another uuid is never read, even if a wipe was missed.
- */
-const readCachedCopy = async (input: {
-  readonly queryClient: QueryClient
-  /** Only a mismatch guard: the copy's owner is the cache's, never this argument. */
-  readonly sessionUuid: string | null
-  readonly store: YearSelectionStore
-}): Promise<CachedCopy | null> => {
-  const student = cachedStudentOf(input.queryClient, input.sessionUuid)
-  if (student === null) return null
-
-  let keys: StudentKeys
-  try {
-    keys = createStudentKeys(student)
-  } catch {
-    return null
-  }
-  const { ordered, currentYearCode, selected } = await selectionOf({
-    keys,
-    queryClient: input.queryClient,
-    store: input.store,
-  })
-  const at = <T,>(key: QueryKey): T | undefined =>
-    input.queryClient.getQueryData<T>(key)
-
-  const accommodation =
-    selected === null ? null : (at<readonly Accommodation[] | null>(keys.accommodation(selected.id)) ?? null)
-  const transport =
-    selected === null ? null : (at<TransportEntry | null>(keys.transport(selected.id)) ?? null)
-  const establishmentId = selected?.establishmentId
-
-  return {
-    studentUuid: keys.uuid,
-    enrollments: ordered,
-    currentYearCode,
-    student: at<Student>(keys.profile()) ?? null,
-    photo: at<string | null>(keys.photo()) ?? null,
-    logo:
-      typeof establishmentId === 'number'
-        ? (at<string | null>(keys.logo(establishmentId)) ?? null)
-        : null,
-    selected,
-    accommodation: Array.isArray(accommodation) ? accommodation : [],
-    transport,
-  }
-}
-
-/**
- * The reads a visit to Cartes makes when it is online, written into the page's copy. Every read is
- * its own: a failure leaves the persisted answer in place, and the screen shows only what it can
- * still confirm. The copy is refused first when it is not this student's.
- */
-const refreshCopy = async (input: {
+const refreshPage = async (input: {
   readonly client: CartesClient
   readonly identity: SessionIdentity
   readonly cache: ReadOnlyQueryCache
   readonly store: YearSelectionStore
 }): Promise<void> => {
-  const { client, identity, cache } = input
-  const queryClient = cache.queryClient
-  const owner = ownerOf(queryClient)
-  if (owner.kind === 'mixed') return
-  if (owner.kind === 'student' && owner.uuid !== identity.uuid.toLowerCase()) return
-
-  const keys = createStudentKeys(identity.uuid)
-  const slow = staleTimeFor('slow')
-  /** One read through the page's copy; a read this client cannot make, or a failed one, changes nothing. */
-  const read = async <T,>(
-    key: QueryKey | null,
-    fn: (() => Promise<T>) | null,
-    staleTime: number,
-  ): Promise<void> => {
-    if (key === null || fn === null) return
-    await readWebQuery(queryClient, key, fn, staleTime)
-  }
-
-  // The enrolments always come fresh: they carry the Registration number, and a copy cached
-  // before it was read has none.
-  await Promise.all([
-    read(
-      keys.enrollments(),
-      client.getEnrollments === undefined ? null : () => client.getEnrollments!(identity.uuid),
-      0,
-    ),
-    read(
-      keys.currentYear(),
-      client.getCurrentYear === undefined ? null : () => client.getCurrentYear!(),
-      slow,
-    ),
-    read(
-      keys.profile(),
-      client.getStudent === undefined ? null : () => client.getStudent!(identity.uuid),
-      slow,
-    ),
-    read(
-      keys.photo(),
-      client.getStudentPhoto === undefined ? null : () => client.getStudentPhoto!(identity.uuid),
-      slow,
-    ),
-  ])
-
-  const { selected } = await selectionOf({ keys, queryClient, store: input.store })
-  if (selected !== null) {
-    const diaId = selected.id
-    const establishmentId = selected.establishmentId
-    await Promise.all([
-      read(
-        keys.transport(diaId),
-        client.getTransportRequest === undefined ||
-          client.getSetramCard === undefined ||
-          client.getRegistrationWilaya === undefined
-          ? null
-          : async (): Promise<TransportEntry> => {
-              const [request, card, wilaya] = await Promise.all([
-                client.getTransportRequest!(identity.uuid, diaId),
-                client.getSetramCard!(identity.uuid, diaId),
-                client.getRegistrationWilaya!(diaId),
-              ])
-              return { request, card, wilaya }
-            },
-        0,
-      ),
-      read(
-        keys.accommodation(diaId),
-        client.listAccommodationRequests === undefined
-          ? null
-          : () => client.listAccommodationRequests!(identity.uuid),
-        0,
-      ),
-      read(
-        typeof establishmentId === 'number' ? keys.logo(establishmentId) : null,
-        typeof establishmentId !== 'number' || client.getEstablishmentLogo === undefined
-          ? null
-          : () => client.getEstablishmentLogo!(establishmentId),
-        slow,
-      ),
-    ])
-  }
-
+  const refreshed = await refreshCards({
+    queryClient: input.cache.queryClient,
+    client: input.client,
+    uuid: input.identity.uuid,
+    store: input.store,
+  })
+  if (!refreshed) return
   try {
-    await cache.flush()
+    await input.cache.flush()
   } catch {
     // An unwritable store costs only the next offline visit; this page already has the answers.
   }
 }
 
-/** The cards a copy confirms: a card the account lacks is not shown, and nothing is guessed. */
-interface Confirmed {
-  readonly transport: boolean
-  readonly setram: SetramCard | null
-  readonly accommodation: boolean
-}
-
-const confirmedOf = (data: CachedCopy): Confirmed => ({
-  // The official app gates the bus feature on `transportPayed`; only a true answer is a card.
-  transport: data.transport?.request?.paid === true,
-  setram: hasSetramCard(data.transport?.card) ? data.transport.card : null,
-  accommodation: data.accommodation.length > 0,
-})
-
-/** Every payload is built from the enrolment's own uuid; a missing uuid means no code at all. */
-const payloadsOf = (data: CachedCopy, confirmed: Confirmed): Payloads => {
+/** Every payload is built from the enrollment's own uuid; a missing uuid means no code at all. */
+const payloadsOf = (data: CardsCopy, confirmed: ConfirmedCards): Payloads => {
   const uuid = data.selected?.uuid ?? null
   return {
     inscription: uuid === null ? null : inscriptionPayload(uuid),
@@ -378,7 +130,8 @@ export function Cartes(props: CartesProps) {
   const frame = frameFor('cartes', 'stack', messages[props.locale].cartes.title)
   // A store that cannot answer is not a network failure: the persisted copy still renders.
   return bootScreen<CartesClient>(
-    props,
+    // Offline, the gate reads the same persisted copy the cards come from.
+    props.cache === undefined ? props : { ...props, cachedStudent: cachedStudentFrom(props.cache) },
     { frame, unreadable: (boot) => <CartesBody {...props} boot={boot} /> },
     (boot) => <CartesBody {...props} boot={boot} />,
   )
@@ -416,11 +169,11 @@ function CartesBody(
 
   useEffect(() => {
     let cancelled = false
-    const settle = (data: CachedCopy | null): void => {
+    const settle = (data: CardsCopy | null): void => {
       if (cancelled) return
       if (data === null) setModel({ kind: 'no-cache' })
       else if (data.enrollments.length === 0) {
-        setModel({ kind: 'no-enrolment', yearCode: data.currentYearCode })
+        setModel({ kind: 'no-enrollment', yearCode: data.currentYearCode })
       } else setModel({ kind: 'ready', data })
     }
     const load = async (): Promise<void> => {
@@ -430,9 +183,9 @@ function CartesBody(
       } catch {
         // An unreadable store is no copy, not a screen failure.
       }
-      const readCopy = async (): Promise<CachedCopy | null> => {
+      const readCopy = async (): Promise<CardsCopy | null> => {
         try {
-          return await readCachedCopy({
+          return await readCardsCopy({
             queryClient: cache().queryClient,
             sessionUuid: identity === null ? null : identity.uuid,
             store: selectionStore(),
@@ -449,7 +202,7 @@ function CartesBody(
       if (first !== null || !live) settle(first)
       if (!live) return
       try {
-        await refreshCopy({
+        await refreshPage({
           client: props.boot.client,
           identity,
           cache: cache(),
@@ -473,7 +226,7 @@ function CartesBody(
   }
 
   const data = model !== null && model.kind === 'ready' ? model.data : null
-  const confirmed = data === null ? null : confirmedOf(data)
+  const confirmed = data === null ? null : confirmedCardsOf(data)
   const payloads = data === null || confirmed === null ? null : payloadsOf(data, confirmed)
   const payloadKey =
     payloads === null ? '' : QR_KEYS.map((key) => payloads[key] ?? '').join('\u0000')
@@ -515,7 +268,7 @@ function CartesBody(
     const payload = payloads === null ? null : payloads[key]
     const picture = qrFor(key)
     return (
-      <section class="cartes-panel" data-card={key} aria-labelledby={`cartes-${key}`}>
+      <section class="cartes-panel guide-sheet" data-card={key} aria-labelledby={`cartes-${key}`}>
         <div class="cartes-panel-qr">
           {payload === null ? (
             <p class="cartes-panel-none" data-no-qr="">
@@ -535,8 +288,20 @@ function CartesBody(
     )
   }
 
+  // The cached-data banner other screens show: offline, or online when a read failed over the copy.
+  const cachedSince = data === null ? null : data.fetchedAt
+  const banner =
+    data === null || cachedSince === null
+      ? null
+      : !props.boot.online
+        ? interpolate(copy.banner.offline, { date: formatDate(locale, cachedSince) })
+        : data.failed
+          ? interpolate(copy.banner.stale, { date: formatDate(locale, cachedSince) })
+          : null
+
   const student = data === null ? null : data.student
   const enrollment = data === null ? null : data.selected
+  const name = student === null ? '' : nameOf(student, locale)
 
   return (
     <main
@@ -573,6 +338,12 @@ function CartesBody(
           />
         )}
 
+        {banner !== null && (
+          <p class="guide-cached" role="status">
+            {banner}
+          </p>
+        )}
+
         {model === null && (
           <div class="screen-loading" data-skeleton="home">
             <span class="screen-loading-title" data-placeholder="true" aria-hidden="true" />
@@ -580,22 +351,28 @@ function CartesBody(
           </div>
         )}
 
-        {model !== null && model.kind === 'no-enrolment' && (
-          <section class="cartes-gate" data-gate="no-enrolment">
+        {model !== null && model.kind === 'no-enrollment' && (
+          <section class="cartes-gate guide-sheet" data-gate="no-enrollment">
             <p>
               {model.yearCode === null
-                ? copy.gates.noEnrolmentNoYear
-                : interpolate(copy.gates.noEnrolment, { year: model.yearCode })}
+                ? copy.gates.noEnrollmentNoYear
+                : interpolate(copy.gates.noEnrollment, { year: model.yearCode })}
             </p>
-            <a href={screenHref(locale, 'enrollments')}>{copy.gates.noEnrolmentAction}</a>
+            <a href={screenHref(locale, 'enrollments')}>{copy.gates.noEnrollmentAction}</a>
           </section>
         )}
 
         {model !== null && model.kind === 'no-cache' && (
-          <section class="cartes-gate" data-gate="no-cache">
+          <section class="cartes-gate guide-sheet" data-gate="no-cache">
             <p>{self.notCached}</p>
             <a href={screenHref(locale, 'home')}>{self.openHome}</a>
           </section>
+        )}
+
+        {name !== '' && (
+          <p class="cartes-name guide-display">
+            <bdi>{name}</bdi>
+          </p>
         )}
 
         {data !== null && confirmed !== null && (

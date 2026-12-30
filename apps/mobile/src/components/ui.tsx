@@ -1,20 +1,19 @@
-import { messages } from '@progres/i18n'
+import type { Locale } from '@progres/i18n'
 import type { ReactElement, ReactNode } from 'react'
 import {
   Pressable,
-  ScrollView,
   StyleSheet,
-  Text,
-  useColorScheme,
   View,
   type StyleProp,
   type TextStyle,
   type ViewStyle,
 } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { StateEmpty, StateError } from './ScreenStates'
+import { Text } from './Text'
 import type { ScreenChrome } from '../screens/chrome'
+import { radius, space, themedStyles, type, useGuideColours } from '../theme'
 
-/** The mobile app's one palette, matching the sign-in screen's light and dark tokens. */
+/** Colour roles used by shared controls and screen states. */
 export interface Palette {
   readonly background: string
   readonly surface: string
@@ -28,66 +27,20 @@ export interface Palette {
   readonly warning: string
 }
 
-export const LIGHT: Palette = {
-  background: '#ffffff',
-  surface: '#f4f7f2',
-  text: '#11181c',
-  muted: '#5c6670',
-  field: '#f4f6f7',
-  border: '#d6dde1',
-  accent: '#0b5d36',
-  onAccent: '#ffffff',
-  danger: '#a3231b',
-  warning: '#8a5a12',
-}
-
-export const DARK: Palette = {
-  background: '#0f1417',
-  surface: '#141c1f',
-  text: '#f2f5f6',
-  muted: '#a3adb4',
-  field: '#1a2226',
-  border: '#2c383e',
-  accent: '#4ac585',
-  onAccent: '#062516',
-  danger: '#ff8a80',
-  warning: '#f0c070',
-}
-
-export const usePalette = (): Palette => (useColorScheme() === 'dark' ? DARK : LIGHT)
-
-export function Screen({
-  title,
-  chrome,
-  palette,
-  onRetry,
-  gateAction,
-  onGateAction,
-  children,
-}: {
-  readonly title: string
-  readonly chrome: ScreenChrome
-  readonly palette: Palette
-  readonly onRetry?: () => void
-  readonly gateAction?: string | null
-  readonly onGateAction?: () => void
-  readonly children?: ReactNode
-}) {
-  return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: palette.background }]} edges={['bottom']}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <Text style={[styles.title, { color: palette.text }]}>{title}</Text>
-        <Chrome
-          chrome={chrome}
-          palette={palette}
-          {...(onRetry === undefined ? {} : { onRetry })}
-          gateAction={gateAction ?? null}
-          {...(onGateAction === undefined ? {} : { onGateAction })}
-        />
-        {children}
-      </ScrollView>
-    </SafeAreaView>
-  )
+export function usePalette(): Palette {
+  const colours = useGuideColours()
+  return {
+    background: colours.ground,
+    surface: colours.surface,
+    text: colours.ink,
+    muted: colours.secondary,
+    field: colours.locator,
+    border: colours['control-border'],
+    accent: colours.action,
+    onAccent: colours['on-action'],
+    danger: colours['error-ink'],
+    warning: colours.secondary,
+  }
 }
 
 /**
@@ -96,37 +49,39 @@ export function Screen({
  * an upstream body (ADR 0006).
  */
 export function Chrome({
+  locale,
   chrome,
   palette,
   onRetry,
   gateAction,
   onGateAction,
+  guide = false,
 }: {
+  readonly locale: Locale
   readonly chrome: ScreenChrome
   readonly palette: Palette
   readonly onRetry?: () => void
   readonly gateAction: string | null
   readonly onGateAction?: () => void
+  readonly guide?: boolean
 }) {
+  const guideStyles = useGuideChromeStyles()
   return (
     <>
       {chrome.banner === null ? null : (
         <Text
           accessibilityRole="alert"
-          style={[styles.banner, { backgroundColor: palette.surface, color: palette.warning }]}
+          style={[styles.banner, { backgroundColor: palette.surface, color: palette.warning }, guide && guideStyles.banner]}
         >
           {chrome.banner}
         </Text>
       )}
       {chrome.cause === null ? null : (
-        <View style={styles.stack}>
-          <Text accessibilityRole="alert" style={[styles.body, { color: palette.danger }]}>
-            {chrome.cause}
-          </Text>
-          {chrome.retry === null || onRetry === undefined ? null : (
-            <PrimaryButton label={chrome.retry} palette={palette} onPress={onRetry} />
-          )}
-        </View>
+        <StateError
+          locale={locale}
+          message={chrome.cause}
+          {...(chrome.retry === null || onRetry === undefined ? {} : { onRetry })}
+        />
       )}
       {chrome.gate === null ? null : (
         <View style={[styles.card, { borderColor: palette.border }]}>
@@ -136,26 +91,14 @@ export function Chrome({
           ) : null}
         </View>
       )}
-      {chrome.empty === null ? null : (
-        <Text style={[styles.body, { color: palette.muted }]}>{chrome.empty}</Text>
-      )}
+      {chrome.empty === null ? null : <StateEmpty message={chrome.empty} />}
     </>
   )
 }
 
-/** The Loading state: a skeleton matching the layout, never a full-page spinner. */
-export function Skeleton({ rows, palette }: { readonly rows: number; readonly palette: Palette }) {
-  return (
-    <View accessibilityLabel={messages.fr.state.loading} style={styles.stack}>
-      {Array.from({ length: rows }, (_unused, index) => (
-        <View
-          key={index}
-          style={[styles.skeleton, { backgroundColor: palette.field }]}
-        />
-      ))}
-    </View>
-  )
-}
+const useGuideChromeStyles = themedStyles((colours) => ({
+  banner: { alignSelf: 'flex-start', borderRadius: radius.capsule, color: colours.ink },
+}))
 
 export function Section({
   heading,
@@ -250,11 +193,13 @@ export function SecondaryButton({
 /** A segment or a period: the one control the Notes screen and both views use. */
 export function Chip({
   label,
+  accessibilityLabel,
   selected,
   palette,
   onPress,
 }: {
   readonly label: string
+  readonly accessibilityLabel?: string
   readonly selected: boolean
   readonly palette: Palette
   readonly onPress: () => void
@@ -262,8 +207,11 @@ export function Chip({
   return (
     <Pressable
       accessibilityRole="tab"
+      accessibilityLabel={accessibilityLabel}
       accessibilityState={{ selected }}
       onPress={onPress}
+      // The chip is drawn 36 high; the slop makes it a 44 high target.
+      hitSlop={4}
       style={({ pressed }) => [
         styles.chip,
         {
@@ -308,86 +256,53 @@ export function List({ children }: { readonly children: ReactNode }): ReactEleme
 }
 
 const styles = StyleSheet.create({
-  safe: {
-    flex: 1,
-  },
-  content: {
-    gap: 12,
-    paddingBottom: 32,
-    paddingHorizontal: 20,
-    paddingTop: 16,
-  },
-  title: {
-    fontSize: 28,
-    fontWeight: '700',
-    letterSpacing: -0.4,
-  },
-  heading: {
-    fontSize: 17,
-    fontWeight: '600',
-  },
-  body: {
-    fontSize: 15,
-    lineHeight: 22,
-  },
+  heading: type.heading,
+  body: type.body,
   ltr: {
     writingDirection: 'ltr',
   },
   banner: {
-    borderRadius: 10,
-    fontSize: 14,
-    lineHeight: 20,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    ...type.label,
+    borderRadius: radius.row,
+    paddingHorizontal: space.sm,
+    paddingVertical: space.xs,
   },
   stack: {
-    gap: 8,
+    gap: space.xs,
   },
   card: {
-    borderRadius: 12,
+    borderRadius: radius.panel,
     borderWidth: 1,
-    gap: 8,
-    padding: 14,
+    gap: space.xs,
+    padding: space.md,
   },
   row: {
-    borderRadius: 12,
+    borderRadius: radius.row,
     borderWidth: 1,
-    gap: 4,
-    padding: 12,
-  },
-  skeleton: {
-    borderRadius: 10,
-    height: 56,
+    gap: space.xs,
+    padding: space.sm,
   },
   button: {
     alignItems: 'center',
-    borderRadius: 12,
+    borderRadius: radius.control,
     justifyContent: 'center',
     marginTop: 4,
     minHeight: 48,
-    paddingHorizontal: 16,
+    paddingHorizontal: space.md,
   },
-  buttonLabel: {
-    fontSize: 16,
-    fontWeight: '600',
-  },
+  buttonLabel: type.control,
   secondary: {
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 44,
+    minHeight: space.tap,
   },
-  secondaryLabel: {
-    fontSize: 15,
-  },
+  secondaryLabel: type.control,
   chip: {
-    borderRadius: 999,
+    borderRadius: radius.capsule,
     borderWidth: 1,
     minHeight: 36,
     justifyContent: 'center',
-    paddingHorizontal: 14,
+    paddingHorizontal: space.md,
   },
-  chipLabel: {
-    fontSize: 14,
-    fontWeight: '600',
-  },
+  chipLabel: type.label,
 })

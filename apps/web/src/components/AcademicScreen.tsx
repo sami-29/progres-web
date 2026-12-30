@@ -50,7 +50,7 @@ export interface AcademicClient {
   onSessionEnded?(listener: (identity: SessionIdentity) => void): () => void
 }
 
-/** The year a screen reads: the persisted selection's enrolment (ADR 0006). */
+/** The year a screen reads: the persisted selection's enrollment (ADR 0006). */
 export interface AcademicScope {
   readonly uuid: StudentUuid
   readonly diaId: number
@@ -72,7 +72,7 @@ export interface AcademicScreenProps<T, C extends AcademicClient> {
   readonly gateClient?: CguClient | null
   /**
    * The query key the screen's own read is cached under. Every key comes from the one factory,
-   * and carries the student, the year and the enrolment (ADR 0004, ADR 0006).
+   * and carries the student, the year and the enrollment (ADR 0004, ADR 0006).
    */
   readonly queryKey: (keys: StudentKeys, scope: AcademicScope) => QueryKey
   /** Injected in tests; the page uses the web query cache (IndexedDB). */
@@ -85,7 +85,7 @@ export interface AcademicScreenProps<T, C extends AcademicClient> {
   readonly empty: string
   /** Optional extra note shown below `empty` when the whole screen is empty. */
   readonly emptyDetail?: string
-  /** The screen's own reads for one enrolment; `null`-ish answers become Empty. */
+  /** The screen's own reads for one enrollment; `null`-ish answers become Empty. */
   readonly load: (client: C, scope: AcademicScope) => Promise<T>
   /** Defaults to `null` or `[]`; Situation administrative has no single payload. */
   readonly isEmpty?: (data: T) => boolean
@@ -105,7 +105,7 @@ const isMissing = <T,>(data: T): boolean =>
 
 /**
  * The frame every administrative and service screen shares: it owns the session, the year
- * selection and the YearBar gates, and hands the selected enrolment to the screen's own read.
+ * selection and the YearBar gates, and hands the selected enrollment to the screen's own read.
  * Loading never replaces data already on screen and a failed refetch over data stays Cached.
  */
 export function AcademicScreen<T, C extends AcademicClient>(props: AcademicScreenProps<T, C>) {
@@ -295,7 +295,7 @@ function AcademicBody<T, C extends AcademicClient>(
 
   const gate: ScreenGate | null =
     scope === null
-      ? { reason: 'no-enrolment' }
+      ? { reason: 'no-enrollment' }
       : query.data !== undefined && query.data !== null && props.gateOf !== undefined
         ? props.gateOf(query.data)
         : null
@@ -366,7 +366,11 @@ function AcademicBody<T, C extends AcademicClient>(
 
       {academic.status === 'success' && scope !== null && (
         <>
-          {banner !== null && <p role="status">{banner}</p>}
+          {banner !== null && (
+            <p class="guide-cached" role="status">
+              {banner}
+            </p>
+          )}
 
           <DataRegion
             locale={locale}

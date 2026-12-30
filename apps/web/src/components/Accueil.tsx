@@ -1,9 +1,11 @@
+import { latestAverage } from '@progres/hooks/grades'
 import { nameOf } from './studentName'
 import {
   type AcademicYear,
   type Announcement,
   type Enrollment,
   type ExamScheduleEntry,
+  type PeriodReport,
   type SessionIdentity,
   type Student,
   type StudentUuid,
@@ -43,6 +45,7 @@ import { StateView } from './ScreenStates'
 import { YearBar, type YearBarEnrollment } from './YearBar'
 import { frameFor, SCREEN_CLASS } from './ScreenFrame'
 import { Arrow } from '../arrow'
+import { AverageBlock } from './Grade'
 
 /** The state contract's set for Accueil (ADR 0006, inventory row 3). */
 export const ACCUEIL_STATES = [
@@ -64,6 +67,8 @@ export interface AccueilClient
   getEnrollments(uuid: StudentUuid): Promise<Enrollment[]>
   getCurrentYear(): Promise<AcademicYear | null>
   listAnnouncements(): Promise<Announcement[]>
+  /** The transcript's period bilans, read only for the semester average beside the exam. */
+  listPeriodReports(uuid: StudentUuid, diaId: number): Promise<PeriodReport[]>
 }
 
 export interface AccueilProps {
@@ -99,16 +104,30 @@ interface ScheduleReads {
   readonly diaId: Enrollment['id']
   readonly timetable: Promise<ScreenQueryResult<readonly TimetableSession[]>>
   readonly exams: Promise<ScreenQueryResult<readonly ExamScheduleEntry[]>>
+  /** Their results when they came back before the field was revealed. */
+  readonly settled?: {
+    readonly timetable: ScreenQueryResult<readonly TimetableSession[]> | null
+    readonly exams: ScreenQueryResult<readonly ExamScheduleEntry[]> | null
+  }
 }
+
+/**
+ * How long the field waits for the schedule, the average and the announcements so it can show
+ * them in one paint. A read slower than this shows up on its own when it lands.
+ */
+export const FIELD_SETTLE_MS = 700
+
+/** A read's result, or `null` when it failed: waiting on it never throws. */
+const settleOf = <T,>(read: Promise<T>): Promise<T | null> => read.then((value) => value, () => null)
 
 /** The card, the profile and the year are Slow (ADR 0004): 24 hours, then Cached with its date. */
 const STALE_TIME = staleTimeFor('slow')
 
 /**
- * Accueil in the reading room: the title and the year, the identity panel (name, programme,
- * institution and year, with the way to Cartes), today's classes and the next exam, then the
- * announcements when there are any, in one column. Every read is its own query, so a failed
- * banner leaves the panel and the grid working (inventory row 3).
+ * Accueil on the Guide Map: the title and the year, the student on the field (name, programme and
+ * institution, with the way to Cartes), the class in progress, the next exam, the semester
+ * average, today's classes and the announcements when there are any. Every read is its own query,
+ * so a failed banner leaves the panel and the grid working (inventory row 3).
  */
 export function Accueil(props: AccueilProps) {
   const frame = frameFor('accueil', 'home', messages[props.locale].destinations.home)
@@ -145,7 +164,10 @@ function AccueilBody(props: AccueilProps & { readonly boot: Boot<AccueilClient> 
   const [Schedule, setSchedule] = useState<ScheduleComponent | null>(null)
   const [scheduleReads, setScheduleReads] = useState<ScheduleReads | null>(null)
   const [scheduleCachedAt, setScheduleCachedAt] = useState<number | null>(null)
+  const [average, setAverage] = useState<{ diaId: number; reports: readonly PeriodReport[] } | null>(null)
   const scheduleModule = useRef<Promise<ScheduleComponent | null> | null>(null)
+  /** Past the settle wait, the announcements no longer hold the field back. */
+  const [waitOver, setWaitOver] = useState(false)
   const online = props.boot.online
 
   const keys = useRef<StudentKeys | null>(null)
@@ -233,6 +255,11 @@ function AccueilBody(props: AccueilProps & { readonly boot: Boot<AccueilClient> 
 
   useRefetchPolicy(online, () => void latestLoad.current())
 
+  useEffect(() => {
+    const timer = setTimeout(() => setWaitOver(true), FIELD_SETTLE_MS)
+    return () => clearTimeout(timer)
+  }, [])
+
   const data = query.data ?? null
   const enrollments = data?.enrollments ?? []
   const selected =
@@ -247,9 +274,7 @@ function AccueilBody(props: AccueilProps & { readonly boot: Boot<AccueilClient> 
       (mod) => mod.AccueilSchedule,
       () => null,
     )
-    void scheduleModule.current.then((component) => {
-      if (active && component !== null) setSchedule(() => component)
-    })
+    const chunk = scheduleModule.current
     // The same two reads the schedule screens make, so the first load and a refresh agree.
     const request = {
       queryClient: cache().queryClient,
@@ -262,13 +287,43 @@ function AccueilBody(props: AccueilProps & { readonly boot: Boot<AccueilClient> 
       currentYearCode: data.currentYearCode,
       enrollment: selected,
     }
-    setScheduleReads({
-      diaId: selected.id,
-      timetable: readTimetable(request),
-      exams: readExamSchedule(request),
-    })
+    const diaId = selected.id
+    const timetable = readTimetable(request)
+    const exams = readExamSchedule(request)
+    // The average is a nicety: a failed read leaves the day on its own.
+    const client = props.boot.client
+    const uuid = props.boot.identity.uuid
+    const averageRead = readQuery(createStudentKeys(uuid).bilan({ yearCode: selected.yearCode, diaId }), () =>
+      client.listPeriodReports(uuid, diaId),
+    )
+
+    // Everything lands in one render when it is back in time; past the wait, each part on its own.
+    let revealed = false
+    const revealEach = (): void => {
+      if (!active || revealed) return
+      revealed = true
+      setScheduleReads({ diaId, timetable, exams })
+      void chunk.then((component) => {
+        if (active && component !== null) setSchedule(() => component)
+      })
+      void averageRead.then((read) => {
+        if (active && Array.isArray(read.data)) setAverage({ diaId, reports: read.data })
+      })
+    }
+    const timer = setTimeout(revealEach, FIELD_SETTLE_MS)
+    void Promise.all([chunk, settleOf(timetable), settleOf(exams), settleOf(averageRead)]).then(
+      ([component, timetableRead, examRead, read]) => {
+        if (!active || revealed) return
+        revealed = true
+        clearTimeout(timer)
+        if (component !== null) setSchedule(() => component)
+        setScheduleReads({ diaId, timetable, exams, settled: { timetable: timetableRead, exams: examRead } })
+        if (read !== null && Array.isArray(read.data)) setAverage({ diaId, reports: read.data })
+      },
+    )
     return () => {
       active = false
+      clearTimeout(timer)
     }
   }, [
     selected?.id,
@@ -292,7 +347,7 @@ function AccueilBody(props: AccueilProps & { readonly boot: Boot<AccueilClient> 
     staleTime: STALE_TIME,
     platform: 'web',
     gate:
-      data !== null && enrollments.length === 0 ? { reason: 'no-enrolment' } : null,
+      data !== null && enrollments.length === 0 ? { reason: 'no-enrollment' } : null,
   })
 
   const announcementState = resolveScreenState({
@@ -306,6 +361,14 @@ function AccueilBody(props: AccueilProps & { readonly boot: Boot<AccueilClient> 
 
   const student = data?.student ?? null
   const name = student === null ? null : nameOf(student, props.locale)
+  // The blocks under the name show together once they are in, so a late one never pushes another.
+  // Once shown for an enrollment they stay: a refresh in the background never hides them again.
+  const shownFor = useRef<number | null>(null)
+  const fieldReady =
+    (selected !== null && shownFor.current === selected.id) ||
+    ((selected === null || scheduleReads?.diaId === selected.id) &&
+      (announcementState.kind !== 'loading' || waitOver))
+  if (fieldReady && selected !== null) shownFor.current = selected.id
 
   const yearOptions: YearBarEnrollment[] = enrollments.map((entry) => ({
     diaId: entry.id,
@@ -340,12 +403,76 @@ function AccueilBody(props: AccueilProps & { readonly boot: Boot<AccueilClient> 
   const standing =
     selected === null ? '' : join([pickLocalized(selected.institution, props.locale), selected.yearCode])
 
+  const closed =
+    average === null || selected === null || average.diaId !== selected.id
+      ? null
+      : latestAverage(average.reports)
+  const averageBlock =
+    closed === null ? null : (
+      <AverageBlock
+        locale={props.locale}
+        average={closed.average}
+        class="average"
+        labelledBy="accueil-average"
+        title={
+          <h2 id="accueil-average">
+            <span>{self.schedule.average}</span>
+            <span class="average-period">{pickLocalized(closed.period, props.locale)}</span>
+          </h2>
+        }
+      >
+        <a class="average-link guide-capsule" href={screenHref(props.locale, 'notes')}>
+          <span>{copy.destinations.notes}</span>
+          <Arrow />
+        </a>
+      </AverageBlock>
+    )
+
+  // Beside today's classes when the student's sheet is up; on its own otherwise.
+  const announcementsBlock =
+    announcementState.kind === 'error' || announcementList.length > 0 ? (
+          <section
+            class="accueil-announcements guide-sheet"
+            aria-labelledby="accueil-announcements"
+            data-announcements={announcementState.kind}
+          >
+            <h2 id="accueil-announcements">{self.announcements.title}</h2>
+            {announcementState.kind === 'error' && (
+              <StateView
+                kind="error"
+                message={self.announcements.error}
+                retryLabel={self.announcements.retry}
+                onRetry={() => {
+                  const studentKeys = keys.current
+                  if (studentKeys !== null) void loadAnnouncements(studentKeys)
+                }}
+              />
+            )}
+            {announcementList.length > 0 && (
+              <ul>
+                {announcementList.map((entry) => {
+                  const title = pickLocalized(entry.title, props.locale)
+                  const description = pickLocalized(entry.description, props.locale)
+                  return (
+                    <li key={entry.id ?? title ?? ''}>
+                      {title === null ? null : <strong>{title}</strong>}{
+                        description === null ? null : <span>{description}</span>
+                      }
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </section>
+        ) : null
+
   return (
     <main
       class={SCREEN_CLASS.accueil}
       data-state={kind}
       data-states={ACCUEIL_STATES.join(' ')}
       data-announcements={announcementState.kind}
+      data-field={name !== null && name !== '' && !fieldReady ? 'settling' : undefined}
       aria-busy={resolved.kind === 'loading' || announcementState.kind === 'loading'}
     >
       <div class="home-heading">
@@ -366,7 +493,7 @@ function AccueilBody(props: AccueilProps & { readonly boot: Boot<AccueilClient> 
       </div>
 
       {banner === null ? null : (
-        <p class="accueil-offline" role="status">
+        <p class="guide-cached" role="status">
           {banner}
         </p>
       )}
@@ -391,13 +518,18 @@ function AccueilBody(props: AccueilProps & { readonly boot: Boot<AccueilClient> 
               {programme === '' ? null : <span>{programme}</span>}
               {standing === '' ? null : <span>{standing}</span>}
             </span>
-            <a class="today-cards" href={screenHref(props.locale, 'cards')}>
+            <a
+              class="today-cards guide-capsule"
+              data-tone="neutral"
+              href={screenHref(props.locale, 'cards')}
+            >
               <span>{copy.destinations.cards}</span>
               <Arrow />
             </a>
           </div>
 
-          {Schedule !== null &&
+          {fieldReady &&
+            Schedule !== null &&
             selected !== null &&
             data !== null &&
             scheduleReads?.diaId === selected.id && (
@@ -413,49 +545,23 @@ function AccueilBody(props: AccueilProps & { readonly boot: Boot<AccueilClient> 
                 clock={clock}
                 initialTimetable={scheduleReads.timetable}
                 initialExams={scheduleReads.exams}
+                settled={scheduleReads.settled}
                 onCached={setScheduleCachedAt}
               />
             )}
+          {fieldReady && averageBlock}
+          {fieldReady && announcementsBlock}
         </section>
       ) : resolved.kind === 'loading' ? (
-        <span class="identity-placeholder" data-placeholder="" aria-hidden="true" />
+        <span
+          class="identity-placeholder guide-skeleton-field"
+          data-placeholder=""
+          aria-hidden="true"
+        />
       ) : null}
 
-      {announcementState.kind === 'error' || announcementList.length > 0 ? (
-        <section
-          class="accueil-announcements"
-          aria-labelledby="accueil-announcements"
-          data-announcements={announcementState.kind}
-        >
-          <h2 id="accueil-announcements">{self.announcements.title}</h2>
-          {announcementState.kind === 'error' && (
-            <StateView
-              kind="error"
-              message={self.announcements.error}
-              retryLabel={self.announcements.retry}
-              onRetry={() => {
-                const studentKeys = keys.current
-                if (studentKeys !== null) void loadAnnouncements(studentKeys)
-              }}
-            />
-          )}
-          {announcementList.length > 0 && (
-            <ul>
-              {announcementList.map((entry) => {
-                const title = pickLocalized(entry.title, props.locale)
-                const description = pickLocalized(entry.description, props.locale)
-                return (
-                  <li key={entry.id ?? title ?? ''}>
-                    {title === null ? null : <strong>{title}</strong>}{
-                      description === null ? null : <span>{description}</span>
-                    }
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-        </section>
-      ) : null}
+      {name !== null && name !== '' ? null : announcementsBlock}
+
     </main>
   )
 }

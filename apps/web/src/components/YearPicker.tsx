@@ -68,7 +68,7 @@ export function YearPicker(props: YearPickerProps) {
 
   if (entries.length === 0 || shown === undefined) return null
 
-  // One enrolment is a label, never a control: there is no choice to open.
+  // One enrollment is a label, never a control: there is no choice to open.
   if (entries.length === 1) {
     return (
       <p class="year-picker-label" data-fixed="true">

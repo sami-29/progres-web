@@ -25,11 +25,13 @@ import {
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SESSION_KEY, type SecureStorage } from './session/secureSessionStore'
+import { flattenStyle } from './test/elementTree'
 import { CURRENT, UUID, identity } from './test/fixtures'
 
 /** Minimal DOM handle typed without adding the DOM lib to the React Native tsconfig. */
 interface DomElement {
   textContent: string | null
+  querySelector(selector: string): DomElement | null
   remove(): void
 }
 
@@ -140,6 +142,7 @@ vi.mock('react-native', () => {
     KeyboardAvoidingView: host('div'),
     StyleSheet: {
       create: <T,>(styles: T): T => styles,
+      flatten: flattenStyle,
       hairlineWidth: 1,
     },
     Platform: { OS: 'android' },
@@ -150,13 +153,18 @@ vi.mock('react-native', () => {
 vi.mock('react-native-safe-area-context', () => ({
   SafeAreaProvider: ({ children }: { children?: ReactNode }) => createElement('div', null, children),
   SafeAreaView: ({ children }: { children?: ReactNode }) => createElement('div', null, children),
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
 }))
 
 vi.mock('expo-status-bar', () => ({
   StatusBar: () => null,
 }))
 
+const loadFonts = vi.hoisted(() => vi.fn<() => Promise<void>>())
+vi.mock('expo-font', () => ({ loadAsync: loadFonts }))
+
 vi.mock('@react-navigation/native', () => ({
+  DefaultTheme: { fonts: {} },
   NavigationContainer: ({ children }: { children?: ReactNode }) =>
     createElement('div', { 'data-testid': 'nav-container' }, containerProbe, children),
   useNavigation: () => useContext(MockNavContext),
@@ -475,6 +483,7 @@ describe('App shell hosting academic and service screens (#53)', () => {
     kvEntries.clear()
     stackControl = null
     containerProbe = null
+    loadFonts.mockReset().mockResolvedValue(undefined)
     installFetchStub()
   })
 
@@ -483,6 +492,38 @@ describe('App shell hosting academic and service screens (#53)', () => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
     setActEnvironment(false)
+  })
+
+  it('keeps the first screen behind the splash until the bundled fonts are ready', async () => {
+    seedLiveSession()
+    const fonts = Promise.withResolvers<void>()
+    loadFonts.mockReturnValue(fonts.promise)
+
+    const mounted = await mountApp()
+    try {
+      expect(mounted.container.querySelector('[data-testid="activity-indicator"]')).not.toBeNull()
+      expect(mounted.container.querySelector('[data-testid="nav-container"]')).toBeNull()
+
+      fonts.resolve()
+      await flush()
+
+      expect(mounted.container.querySelector('[data-testid="nav-container"]')).not.toBeNull()
+    } finally {
+      await mounted.unmount()
+    }
+  })
+
+  it('opens the app with system fonts if a bundled face fails to load', async () => {
+    seedLiveSession()
+    loadFonts.mockRejectedValueOnce(new Error('Unable to load bundled font'))
+
+    const mounted = await mountApp()
+    try {
+      expect(mounted.container.querySelector('[data-testid="nav-container"]')).not.toBeNull()
+      expect(mounted.errors).toEqual([])
+    } finally {
+      await mounted.unmount()
+    }
   })
 
   it.each([

@@ -120,12 +120,12 @@ describe('Quitus', () => {
     expect(onPrint).toHaveBeenCalledTimes(1)
   })
 
-  it('gates a student with no enrolment and reads no discharge', async () => {
+  it('gates a student with no enrollment and reads no discharge', async () => {
     const client = fakeClient({ getEnrollments: vi.fn(async () => []) })
     renderQuitus({ client })
 
     await reached('gated')
-    expect(screen.getByText(interpolate(messages.fr.gates.noEnrolment, { year: CURRENT }))).toBeTruthy()
+    expect(screen.getByText(interpolate(messages.fr.gates.noEnrollment, { year: CURRENT }))).toBeTruthy()
     expect(client.getDischarge).not.toHaveBeenCalled()
   })
 
@@ -137,5 +137,49 @@ describe('Quitus', () => {
       )
       cleanup()
     }
+  })
+})
+
+describe('Quitus in the Guide Map', () => {
+  const main = () => screen.getByRole('main')
+  const standing = () => main().querySelector('.quitus-standing.guide-field-content.guide-display')
+  const answering = (value: Discharge) => fakeClient({ getDischarge: vi.fn(async () => value) })
+  const all = (status: 'cleared' | 'unknown') =>
+    discharge({
+      faculty: { status, rejectionReason: null },
+      department: { status: 'cleared', rejectionReason: null },
+      library: { status: 'cleared', rejectionReason: null },
+      residence: { status: 'cleared', rejectionReason: null },
+      scholarship: { status: 'cleared', rejectionReason: null },
+    })
+
+  it.each([
+    ['a refused level', discharge(), `${copy.title} ${copy.blocked}`],
+    ['every level cleared', all('cleared'), copy.cleared],
+    ['a level not on record', all('unknown'), `${copy.title} ${copy.unknown}`],
+  ])('sets the overall status on the field: %s', async (_, value, expected) => {
+    renderQuitus({ client: answering(value) })
+    await reached('ready')
+
+    expect(standing()?.textContent).toBe(expected)
+  })
+
+  it('lays the levels on a sheet of ruled rows, coral only on a refused pill', async () => {
+    renderQuitus()
+    await reached('ready')
+
+    expect(main().querySelectorAll('ul.guide-sheet.guide-ruled > li')).toHaveLength(5)
+    const chips = [...main().querySelectorAll('[data-chip].guide-capsule')]
+    expect(chips.map((chip) => chip.getAttribute('data-tone'))).toEqual(['fail', null, null])
+  })
+
+  it('shows Cached through the shared Guide Map banner', async () => {
+    renderQuitus()
+    await reached('ready')
+    fireEvent(window, new Event('offline'))
+    await reached('cached')
+
+    expect(screen.getByRole('status').classList.contains('guide-cached')).toBe(true)
+    expect(standing()).not.toBeNull()
   })
 })

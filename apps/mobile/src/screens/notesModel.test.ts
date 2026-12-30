@@ -1,8 +1,8 @@
 import { asModuleId } from '@progres/client'
 import { interpolate, messages, type Locale } from '@progres/i18n'
 import { describe, expect, it } from 'vitest'
-import { NOW, STALE_TIME, ccRow, examRow, period, text } from './fixtures'
-import { ccModuleKeys, withCcPeriod } from '@progres/hooks'
+import { NOW, STALE_TIME, ccRow, examRow, period, periodReport, text } from './fixtures'
+import type { PeriodReport } from '@progres/client'
 import { notesModel, periodOptions, type NotesData, type NotesModel } from './notesModel'
 
 const periods = [period(1, 'Semestre 1', 'السداسي 1')]
@@ -25,8 +25,8 @@ const input = (
     readonly dataUpdatedAt?: number
     readonly gate?: { readonly reason: string } | null
     readonly locale?: Locale
-    readonly segment?: 'exam' | 'cc'
     readonly periodKey?: string | null
+    readonly reports?: readonly PeriodReport[]
   } = {},
 ): NotesModel => {
   const status = overrides.status ?? 'success'
@@ -48,8 +48,8 @@ const input = (
     staleTime: STALE_TIME,
     gate: overrides.gate ?? null,
     locale: overrides.locale ?? 'fr',
-    segment: overrides.segment ?? 'exam',
     periodKey: overrides.periodKey ?? null,
+    ...(overrides.reports === undefined ? {} : { reports: overrides.reports }),
   })
 }
 
@@ -59,33 +59,40 @@ describe('Notes on the phone', () => {
     expect(input({ status: 'error' }).kind).toBe('error')
     expect(input({ data: data({ exam: [], cc: [] }) }).kind).toBe('empty')
     expect(input({ session: 'saved' }).kind).toBe('saved-copy')
-    expect(input({ gate: { reason: 'no-enrolment' } }).kind).toBe('gated')
+    expect(input({ gate: { reason: 'no-enrollment' } }).kind).toBe('gated')
     expect(input({ online: false }).kind).toBe('cached')
     expect(input({ dataUpdatedAt: NOW - 2 * STALE_TIME }).kind).toBe('cached')
   })
 
-  it('offers the two segments, Examens and Contrôle continu, from the catalogue', () => {
+  it('names the two columns once, Examen and Contrôle continu, from the catalogue', () => {
     for (const locale of ['fr', 'ar', 'en'] as Locale[]) {
       const model = input({ locale })
-      expect(model.segments.map((segment) => segment.id), locale).toEqual(['exam', 'cc'])
-      expect(model.segments.map((segment) => segment.label), locale).toEqual([
-        messages[locale].notes.examens,
-        messages[locale].notes.controleContinu,
-      ])
+      expect(model.columns, locale).toEqual({
+        exam: messages[locale].gradeDetail.exam,
+        cc: messages[locale].notes.controleContinu,
+      })
     }
   })
 
-  it('shows one row per module, with its score and its way into the grade detail', () => {
-    const model = input({ data: data({ exam: [examRow(101, 'Algorithmique', 'الخوارزميات', { score: 12 })], cc: [ccRow('Algorithmique', 'الخوارزميات', { score: 8 })] }) })
+  it('shows one row per module with both of its marks, and its way into the grade detail', () => {
+    const model = input({
+      data: data({
+        exam: [examRow(101, 'Algorithmique', 'الخوارزميات', { score: 12 })],
+        cc: [ccRow('Algorithmique', 'الخوارزميات', { score: 8 })],
+      }),
+    })
     expect(model.rows).toHaveLength(1)
     expect(model.rows[0]?.module).toBe('Algorithmique')
-    expect(model.rows[0]?.score).toBe(interpolate(messages.fr.notes.score, { score: '12' }))
+    expect(model.rows[0]?.exam.map((mark) => mark.score)).toEqual(['12 / 20'])
+    expect(model.rows[0]?.cc.map((mark) => mark.score)).toEqual(['8 / 20'])
     expect(model.rows[0]?.open).toBe(messages.fr.notes.open)
     expect(model.rows[0]?.key).toBe('101')
+  })
 
-    const ccOnly = input({ segment: 'cc' })
-    expect(ccOnly.rows[0]?.score).toBe(interpolate(messages.fr.notes.score, { score: '8' }))
-    expect(ccOnly.rows[0]?.key).toBe('101')
+  it('lists a module with only continuous assessment once, keyed by its position', () => {
+    const model = input({ data: data({ exam: [], cc: [ccRow('Systèmes', 'الأنظمة', { score: 15 })] }) })
+    expect(model.rows.map((row) => [row.module, row.key, row.exam.length])).toEqual([['Systèmes', 'cc-1', 0]])
+    expect(model.notGraded).toBe(messages.fr.notes.notGraded)
   })
 
   it('says when a score is missing or the student was absent, never showing a bare dash', () => {
@@ -93,8 +100,8 @@ describe('Notes on the phone', () => {
       exam: [examRow(101, 'Algorithmique', 'الخوارزميات', { score: null })],
       cc: [ccRow('Algorithmique', 'الخوارزميات', { absent: true, score: null })],
     })
-    expect(input({ data: rows }).rows[0]?.score).toBe(messages.fr.notes.notGraded)
-    expect(input({ data: rows, segment: 'cc' }).rows[0]?.score).toBe(messages.fr.notes.absent)
+    expect(input({ data: rows }).rows[0]?.exam[0]?.score).toBe(messages.fr.notes.notGraded)
+    expect(input({ data: rows }).rows[0]?.cc[0]?.score).toBe(messages.fr.notes.absent)
   })
 
   it('offers the period selector only when the year has more than one period', () => {
@@ -137,18 +144,17 @@ describe('Notes on the phone', () => {
     expect(model.rows.map((row) => row.module)).toEqual(['Algorithmique', 'Systèmes'])
   })
 
-  it('names the period an empty segment has no note for', () => {
+  it('names the period that has no note', () => {
     const model = input({
       data: data({
         periods: [period(1, 'Semestre 1', 'السداسي 1'), period(2, 'Semestre 2', 'السداسي 2')],
         exam: [examRow(101, 'Algorithmique', 'الخوارزميات', { period: text('Semestre 1', 'السداسي 1') })],
         cc: [],
       }),
-      segment: 'cc',
-      periodKey: 'at:0',
+      periodKey: '2',
     })
     expect(model.rows).toEqual([])
-    expect(model.segmentEmpty).toBe(messages.fr.notes.emptySegment)
+    expect(model.periodEmpty).toBe(messages.fr.notes.emptySegment)
   })
 
   it('says no note is published yet on Empty, with no retry', () => {
@@ -173,22 +179,17 @@ describe('Notes on the phone', () => {
     const model = input({ locale: 'ar' })
     expect(model.title).toBe(messages.ar.notes.title)
     expect(model.rows[0]?.open).toBe(messages.ar.notes.open)
-    expect(model.segments[0]?.label).toBe(messages.ar.notes.examens)
+    expect(model.columns.cc).toBe(messages.ar.notes.controleContinu)
   })
 
-  it('takes the exam period from the CC row when the exam row carries none', () => {
-    const exam = withCcPeriod(
-      [examRow(101, 'Algorithmique', 'الخوارزميات', { period: null })],
-      [ccRow('Algorithmique', 'الخوارزميات', { period: text('Semestre 2', 'السداسي 2') })],
-    )
-    expect(exam[0]?.period).toEqual(text('Semestre 2', 'السداسي 2'))
-  })
-
-  it('keys a CC-only module by its position, since the wire carries no module id', () => {
-    expect(ccModuleKeys([], [ccRow('Systèmes', 'الأنظمة')])).toEqual(['cc-1'])
-    expect(
-      ccModuleKeys([examRow(101, 'Algorithmique', 'الخوارزميات')], [ccRow('Algorithmique', 'الخوارزميات')]),
-    ).toEqual(['101'])
+  it('takes the module\'s period from its CC row when the exam row carries none', () => {
+    const model = input({
+      data: data({
+        exam: [examRow(101, 'Algorithmique', 'الخوارزميات', { period: null })],
+        cc: [ccRow('Algorithmique', 'الخوارزميات', { period: text('Semestre 2', 'السداسي 2') })],
+      }),
+    })
+    expect(model.rows.map((row) => row.period)).toEqual(['Semestre 2'])
   })
 
   it('derives the period labels from the rows when the level publishes no period list', () => {
@@ -210,5 +211,58 @@ describe('Notes on the phone', () => {
     })
     expect(model.rows[0]?.module).toBe(messages.fr.notes.unnamedModule)
     expect(asModuleId).toBeTypeOf('function')
+  })
+})
+
+describe('Notes marks and averages', () => {
+  const scored = (score: number | null) =>
+    data({ exam: [examRow(101, 'Algorithmique', 'الخوارزميات', { score })], cc: [] })
+
+  it('writes a mark in the locale format with its pass or fail word', () => {
+    const passed = input({ data: scored(13.5) }).rows[0]?.exam[0]
+    expect(passed?.score).toBe(interpolate(messages.fr.notes.score, { score: '13,5' }))
+    expect(passed?.mark).toMatchObject({ result: 'pass', word: messages.fr.grades.pass })
+    expect(input({ data: scored(10) }).rows[0]?.exam[0]?.mark?.result).toBe('pass')
+  })
+
+  it('never rounds a failing mark onto the pass line', () => {
+    const row = input({ data: scored(9.999) }).rows[0]?.exam[0]
+    expect(row?.score).toBe(interpolate(messages.fr.notes.score, { score: '9,99' }))
+    expect(row?.mark).toMatchObject({ result: 'fail', word: messages.fr.grades.fail })
+  })
+
+  it('gives no verdict to a mark that was never given', () => {
+    expect(input({ data: scored(null) }).rows[0]?.exam[0]?.mark).toBeNull()
+  })
+
+  const twoPeriods = () =>
+    data({
+      periods: [period(1, 'Semestre 1', 'السداسي 1'), period(2, 'Semestre 2', 'السداسي 2')],
+      exam: [
+        examRow(101, 'Algorithmique', 'الخوارزميات', { period: text('Semestre 1', 'السداسي 1') }),
+        examRow(102, 'Systèmes', 'الأنظمة', { period: text('Semestre 2', 'السداسي 2') }),
+      ],
+      cc: [],
+    })
+  const reports = [
+    periodReport({ average: 12.84 }),
+    periodReport({ period: text('Semestre 2', 'السداسي 2'), average: 8.5, units: [] }),
+  ]
+
+  it('reads the semester average and each module average from the period on screen', () => {
+    const first = input({ data: twoPeriods(), reports })
+    expect(first.average).toMatchObject({ figure: '12,84', result: 'pass' })
+    expect(first.rows[0]?.average).toMatchObject({ figure: '14', result: 'pass' })
+
+    const second = input({ data: twoPeriods(), reports, periodKey: '2' })
+    expect(second.average).toMatchObject({ figure: '8,5', result: 'fail', word: messages.fr.grades.fail })
+    expect(second.rows[0]?.average).toBeNull()
+  })
+
+  it('leaves the average out when MESRS gave no bilan, and keeps the rows', () => {
+    const model = input()
+    expect(model.average).toBeNull()
+    expect(model.rows).toHaveLength(1)
+    expect(input({ reports: [periodReport({ average: null })] }).average).toBeNull()
   })
 })

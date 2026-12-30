@@ -15,8 +15,6 @@ type WorkerListener = () => void
 class FakeWorker implements UpdatePromptWorker {
   state = 'installing'
   readonly posted: unknown[] = []
-  /** The version this worker reports when the page asks. */
-  version = 'v1'
   private readonly listeners = new Set<WorkerListener>()
 
   addEventListener(type: 'statechange', listener: WorkerListener) {
@@ -27,12 +25,7 @@ class FakeWorker implements UpdatePromptWorker {
     if (type === 'statechange') this.listeners.delete(listener)
   }
 
-  postMessage(message: unknown, transfer?: Transferable[]) {
-    const type = (message as { type?: string }).type
-    if (type === 'VERSION') {
-      ;(transfer?.[0] as MessagePort | undefined)?.postMessage({ version: this.version })
-      return
-    }
+  postMessage(message: unknown) {
     this.posted.push(message)
   }
 
@@ -82,23 +75,11 @@ class FakeContainer implements UpdatePromptContainer {
   }
 }
 
-class FakeStorage {
-  readonly values = new Map<string, string>()
-  getItem(key: string) {
-    return this.values.get(key) ?? null
-  }
-  setItem(key: string, value: string) {
-    this.values.set(key, value)
-  }
-}
-
-const renderPrompt = (
-  options: { container?: UpdatePromptContainer | null; storage?: FakeStorage } = {},
-) => {
+const renderPrompt = (options: { container?: UpdatePromptContainer | null } = {}) => {
   const container = options.container === undefined ? new FakeContainer() : options.container
   const reload = vi.fn()
   const result = render(
-    <UpdatePrompt locale="fr" container={container} reload={reload} storage={options.storage} />,
+    <UpdatePrompt locale="fr" container={container} reload={reload} storage={null} />,
   )
   return { ...result, container, reload }
 }
@@ -133,13 +114,36 @@ describe('the update prompt', () => {
     expect(next.posted).toEqual([]) // nothing is skipped until the student acts
   })
 
-  it('shows a prompt for a waiting worker when a previous version is already in control', async () => {
+  it('applies a version already waiting when a page opens, before the student touches it', async () => {
     const container = new FakeContainer()
-    container.controller = { active: true }
-    container.registration.waiting = new FakeWorker()
+    const waiting = new FakeWorker()
+    waiting.state = 'installed'
+    container.registration.waiting = waiting
 
-    renderPrompt({ container })
+    const { reload } = renderPrompt({ container })
+    await waitFor(() => expect(waiting.posted).toEqual([{ type: UPDATE_ACTION }]))
+    expect(prompt()).toBeNull()
+    expect(reload).not.toHaveBeenCalled() // the worker must take over first
+
+    container.controlled()
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('offers a waiting version instead once the student has started using the page', async () => {
+    const container = new FakeContainer()
+    const waiting = new FakeWorker()
+    waiting.state = 'installed'
+    container.registration.waiting = waiting
+    let resolve: (registration: FakeRegistration) => void = () => {}
+    container.register.mockImplementation(() => new Promise((done) => (resolve = done)))
+
+    const { reload } = renderPrompt({ container })
+    fireEvent.keyDown(document.body, { key: 'a' })
+    resolve(container.registration)
+
     await waitFor(() => expect(prompt()).not.toBeNull())
+    expect(waiting.posted).toEqual([])
+    expect(reload).not.toHaveBeenCalled()
   })
 
   it('does not prompt for a waiting worker on a first visit, with no controller yet', async () => {
@@ -202,60 +206,32 @@ describe('the update prompt', () => {
     expect(reload).not.toHaveBeenCalled()
   })
 
-  it('stays hidden for the same waiting version on the next page, after Plus tard', async () => {
-    const storage = new FakeStorage()
-    const first = renderPrompt({ storage })
+  it('applies the version the student put off on the next page they open', async () => {
+    const first = renderPrompt()
     const fake = first.container as FakeContainer
     await waitFor(() => expect(fake.register).toHaveBeenCalled())
     const next = new FakeWorker()
-    next.version = 'v2'
     fake.registration.found(next)
     next.setState('installed')
     await waitFor(() => expect(prompt()).not.toBeNull())
     fireEvent.click(screen.getByRole('button', { name: messages.fr.update.later }))
+    expect(next.posted).toEqual([])
     first.unmount()
 
     // A navigation or reload: a fresh page, the same worker still waiting.
     const second = new FakeContainer()
     second.registration.waiting = next
-    next.setState('installed')
-    renderPrompt({ container: second, storage })
-    await waitFor(() => expect(second.register).toHaveBeenCalled())
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    renderPrompt({ container: second })
 
+    await waitFor(() => expect(next.posted).toEqual([{ type: UPDATE_ACTION }]))
     expect(prompt()).toBeNull()
-  })
-
-  it('prompts again when a later version is waiting', async () => {
-    const storage = new FakeStorage()
-    const first = renderPrompt({ storage })
-    const fake = first.container as FakeContainer
-    await waitFor(() => expect(fake.register).toHaveBeenCalled())
-    const v2 = new FakeWorker()
-    v2.version = 'v2'
-    fake.registration.found(v2)
-    v2.setState('installed')
-    await waitFor(() => expect(prompt()).not.toBeNull())
-    fireEvent.click(screen.getByRole('button', { name: messages.fr.update.later }))
-    first.unmount()
-
-    const second = new FakeContainer()
-    const v3 = new FakeWorker()
-    v3.version = 'v3'
-    second.registration.waiting = v3
-    v3.setState('installed')
-    renderPrompt({ container: second, storage })
-
-    await waitFor(() => expect(prompt()).not.toBeNull())
   })
 
   it('prompts again for a later version found while the page stays open', async () => {
-    const storage = new FakeStorage()
-    const { container } = renderPrompt({ storage })
+    const { container } = renderPrompt()
     const fake = container as FakeContainer
     await waitFor(() => expect(fake.register).toHaveBeenCalled())
     const v2 = new FakeWorker()
-    v2.version = 'v2'
     fake.registration.found(v2)
     v2.setState('installed')
     await waitFor(() => expect(prompt()).not.toBeNull())
@@ -263,7 +239,6 @@ describe('the update prompt', () => {
     expect(prompt()).toBeNull()
 
     const v3 = new FakeWorker()
-    v3.version = 'v3'
     fake.registration.found(v3)
     v3.setState('installed')
 

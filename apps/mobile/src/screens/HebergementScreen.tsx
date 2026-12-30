@@ -1,12 +1,17 @@
 import type { Accommodation, ProgresClient } from '@progres/client'
 import { useProgresQuery } from '@progres/hooks'
+import { forYear } from '@progres/hooks/selection'
 import { DEFAULT_LOCALE, type Locale } from '@progres/i18n'
-import { StyleSheet, Text } from 'react-native'
+import { View } from 'react-native'
+import { Text } from '../components/Text'
 import { ScreenFrame } from '../components/ScreenFrame'
+import { useGuideFrameStyles } from '../components/GuideFrame'
+import { SkeletonBlock } from '../components/notices'
 import { Card, Field } from '../components/parts'
-import { YearLine } from '../components/YearLine'
-import { COLORS } from '../components/theme'
+import { YearPicker } from '../components/YearPicker'
 import {
+  frameGate,
+  keepHeld,
   noStudentKey,
   queryPart,
   screenView,
@@ -23,10 +28,11 @@ export interface HebergementScreenProps {
 }
 
 /**
- * Hébergement on the phone: the residence record as MESRS holds it, read-only. The renewal POST
+ * Hébergement on the phone: the selected year's residence record as MESRS holds it, read-only. The renewal POST
  * is out of scope (spec #25, Excluded), so the screen carries no action in any state.
  */
 export function HebergementScreen({ client, locale = DEFAULT_LOCALE }: HebergementScreenProps) {
+  const guide = useGuideFrameStyles()
   const academic = useAcademicFrame(client, locale)
   const scope = academic.frame.scope
   const keys = academic.keys
@@ -36,26 +42,33 @@ export function HebergementScreen({ client, locale = DEFAULT_LOCALE }: Hebergeme
     key: keys !== null && scope !== null ? keys.accommodation(scope.diaId) : noStudentKey('accommodation'),
     tier: HEBERGEMENT_TIER,
     fetch: ({ session }) =>
-      diaId === null
-        ? Promise.resolve<Accommodation[]>([])
-        : client.listAccommodationRequests(session.uuid),
+      scope === null
+        ? Promise.resolve<readonly Accommodation[]>([])
+        : // MESRS lists every year in one answer; the screen reads the selected one, as the web does.
+          client.listAccommodationRequests(session.uuid).then((rows) => forYear(rows, scope.yearCode)),
   })
 
   const view = screenView<readonly Accommodation[]>(
     {
-      frame: academic.context,
-      query: singleQuery<readonly Accommodation[]>(queryPart(records)),
+      ...keepHeld(
+        academic.context,
+        singleQuery<readonly Accommodation[]>(queryPart(records)),
+        scope === null || records.data === undefined
+          ? null
+          : { data: records.data, dataUpdatedAt: records.dataUpdatedAt },
+      ),
       session: academic.session,
       online: academic.online,
       now: Date.now(),
       staleTime: staleTimeOf(HEBERGEMENT_TIER, scope, academic.currentYearCode),
-      gate: academic.frame.gate,
+      gate: frameGate(academic.context, academic.frame),
     },
     locale,
   )
 
   const copy = hebergementText(locale)
   const content = hebergementView(locale, view.data ?? [])
+  const shows = view.kind === 'ready' || view.kind === 'cached' || view.kind === 'saved-copy'
 
   return (
     <ScreenFrame
@@ -64,32 +77,43 @@ export function HebergementScreen({ client, locale = DEFAULT_LOCALE }: Hebergeme
       kind={view.kind}
       states={HEBERGEMENT_STATES}
       banner={view.banner}
-      message={stateMessage(view.kind, view.gate, copy.empty)}
+      // An Empty is this screen's status, so the field says it.
+      message={view.kind === 'empty' ? null : stateMessage(view.kind, view.gate, copy.empty)}
       onRetry={() => {
         records.refetch(); academic.refresh()
       }}
-      header={<YearLine locale={locale} frame={academic} />}
+      header={
+        academic.frame.selected === null ? null : (
+          <View style={guide.sheet}>
+            <YearPicker
+              locale={locale}
+              options={academic.frame.entries}
+              selectedDiaId={academic.frame.selected?.diaId ?? null}
+              currentYearCode={academic.currentYearCode}
+              onSelect={academic.select}
+            />
+          </View>
+        )
+      }
+      field={
+        view.kind === 'loading' ? (
+          <SkeletonBlock height={96} />
+        ) : view.kind === 'empty' ? (
+          <Text style={guide.sentence}>{copy.empty}</Text>
+        ) : shows ? (
+          // MESRS sends no request status for accommodation: only that a record exists.
+          <Text style={guide.display}>{content.onRecord}</Text>
+        ) : null
+      }
     >
-      {content.rows.length === 0 ? (
-        <Text style={styles.missing}>{copy.empty}</Text>
-      ) : (
-        content.rows.map((row, index) => (
-          <Card key={index}>
-            <Field locale={locale} label={content.labels.year} value={row.year} latin />
-            <Field locale={locale} label={content.labels.provider} value={row.provider} />
-            <Field locale={locale} label={content.labels.residence} value={row.residence} />
-            <Field locale={locale} label={content.labels.pavilion} value={row.pavilion} />
-          </Card>
-        ))
-      )}
+      {content.rows.map((row, index) => (
+        <Card key={index}>
+          <Field locale={locale} label={content.labels.year} value={row.year} latin first />
+          <Field locale={locale} label={content.labels.provider} value={row.provider} />
+          <Field locale={locale} label={content.labels.residence} value={row.residence} />
+          <Field locale={locale} label={content.labels.pavilion} value={row.pavilion} />
+        </Card>
+      ))}
     </ScreenFrame>
   )
 }
-
-
-const styles = StyleSheet.create({
-  missing: {
-    color: COLORS.muted,
-    fontSize: 14,
-  },
-})

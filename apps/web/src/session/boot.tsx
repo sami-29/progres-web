@@ -15,6 +15,7 @@ import { CguGate, type CguClient } from '../components/CguGate'
 import type { ScreenFrame } from '../components/ScreenFrame'
 import { ScreenBoundary, ScreenError, ScreenLoading } from '../components/ScreenStates'
 import { href } from '../routes'
+import type { CachedStudentReader } from './cachedTerms'
 import { browserStorage } from './browserStorage'
 import { alignDemoLanguage, isDemoMode, lazyDemoFetch } from './demoFlag'
 import { startPageSession, usePageSession, type PageSessionClient } from './pageSession'
@@ -45,6 +46,8 @@ export interface BootInput<C> {
   readonly gateClient?: CguClient | null
   /** Injected in tests; `navigator.onLine` in the browser. */
   readonly isOnline?: () => boolean
+  /** Injected in tests; the page reads the saved profile from the persisted copy. */
+  readonly cachedStudent?: CachedStudentReader
   /** Injected in tests; the page lets the browser navigate. */
   readonly onLeave?: (href: string) => void
   readonly logout?: () => Promise<unknown>
@@ -106,6 +109,15 @@ export function isCguClient(value: unknown): value is CguClient {
 
 const browserOnline = (): boolean =>
   typeof navigator === 'undefined' ? true : navigator.onLine
+
+/**
+ * The page's saved-profile reader. It loads the persisted copy's code only when the gate cannot
+ * reach MESRS, so the CGU page's static closure stays free of the query cache and IndexedDB.
+ */
+const savedStudentLazily: CachedStudentReader = async (uuid) => {
+  const { savedStudent } = await import('./cachedTerms')
+  return savedStudent(uuid)
+}
 
 const leaveTo = (target: string): void => window.location.assign(target)
 
@@ -297,6 +309,7 @@ function BootScreen<C extends object>({ input, options, body }: BootScreenProps<
           identity={stage.identity}
           client={stage.gate}
           isOnline={isOnline}
+          cachedStudent={input.cachedStudent ?? savedStudentLazily}
           {...(frame === undefined ? {} : { frame })}
           onAccepted={(student) => settle({ kind: 'ready', identity: stage.identity, student })}
         />

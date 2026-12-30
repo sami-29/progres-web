@@ -36,7 +36,7 @@ const identity: SessionIdentity = {
 
 const enrollment = (id: number, yearCode: string, field = 'Informatique'): Enrollment => ({
   id: asEnrollmentId(id),
-  uuid: asEnrollmentUuid(`enrolment-${id}`),
+  uuid: asEnrollmentUuid(`enrollment-${id}`),
   yearCode,
   level: { fr: 'Licence 2', ar: 'ليسانس 2' },
   offer: { id: null, levelId: null },
@@ -164,6 +164,80 @@ afterEach(() => {
 })
 
 describe('Emploi du temps', () => {
+  it('puts the class in progress on the field with its time and room', async () => {
+    const { container } = await renderDay(wednesday, () => algiers('10:30'))
+
+    const field = container.querySelector('.guide-field-content') as HTMLElement
+    const lead = within(field)
+    expect(lead.getByText('Analyse')).toBeTruthy()
+    expect(lead.getByText('10:15–11:45')).toBeTruthy()
+    expect(lead.getByText('Amphi A')).toBeTruthy()
+    expect(lead.getByText(copy.timetable.now)).toBeTruthy()
+    expect(lead.queryByText('Probabilités')).toBeNull()
+  })
+
+  it('puts the next class on the field even when it is on another day', async () => {
+    const { container } = await renderDay(
+      [...wednesday, named(4, 4, '08:30', '10:00', 'Architecture')],
+      () => algiers('18:00'),
+    )
+
+    const field = within(container.querySelector('.guide-field-content') as HTMLElement)
+    expect(field.getByText('Architecture')).toBeTruthy()
+    expect(field.getByText('jeudi')).toBeTruthy()
+    expect(field.getByText('08:30–10:00')).toBeTruthy()
+    expect(field.getByText(copy.timetable.next)).toBeTruthy()
+  })
+
+  it('says when the week is finished without featuring a class from next week', async () => {
+    const { container } = await renderDay(wednesday, () => algiers('18:00'))
+
+    expect(screen.getByText('Plus de cours cette semaine')).toBeTruthy()
+    expect(container.querySelector('.guide-field-content')?.textContent).not.toContain(
+      'Algorithmique',
+    )
+    openList()
+    expect(marked(list(container) as Element, copy.timetable.next)).toHaveLength(0)
+  })
+
+  it.each([
+    ['vendredi', '2026-12-04'],
+    ['samedi', '2026-12-05'],
+  ])('still tints Sunday’s first class as next on a %s, while the field says the week is over', async (_, date) => {
+    const { container } = await renderDay(
+      [named(1, 0, '08:30', '10:00', 'Algorithmique'), named(2, 0, '10:15', '11:45', 'Analyse')],
+      () => Date.parse(`${date}T10:00:00+01:00`),
+    )
+
+    expect(screen.getByText('Plus de cours cette semaine')).toBeTruthy()
+    expect(container.querySelector('.guide-field-content')?.textContent).not.toContain(
+      'Algorithmique',
+    )
+    expect(selectedTab()).toBe('dimanche')
+    expect(marked(panel(), copy.timetable.next)).toHaveLength(1)
+    expect(marked(panel(), copy.timetable.next)[0]).toContain('Algorithmique')
+  })
+
+  it('uses the Guide Map session list in both timetable views', async () => {
+    const { container } = await renderDay(wednesday, () => algiers('10:30'))
+
+    expect(within(panel()).getByRole('list').classList.contains('guide-session-list')).toBe(true)
+    openList()
+    expect(list(container)?.classList.contains('guide-session-list')).toBe(true)
+  })
+
+  it('reserves the Guide Map field during the first timetable read', async () => {
+    const pending = vi.fn<TimetableClient['getTimetable']>(
+      () => new Promise<TimetableSession[]>(() => undefined),
+    )
+    const { container } = renderScreen({ client: fakeClient({ getTimetable: pending }) })
+
+    await waitFor(() => expect(pending).toHaveBeenCalled())
+    expect(container.querySelector('.guide-skeleton-field')?.getAttribute('aria-hidden')).toBe(
+      'true',
+    )
+  })
+
   it("opens on today's tab and shows only today's classes", async () => {
     await renderDay(
       [named(1, 1, '08:30', '10:00', 'Algorithmique'), named(2, 3, '10:15', '11:45', 'Analyse')],
@@ -526,7 +600,7 @@ describe('Emploi du temps', () => {
     expect(container.querySelector('[data-gate]')).toBeNull()
     const trigger = screen.getByRole('button', { name: copy.yearSelector.label })
     expect(trigger.textContent).toContain(PREVIOUS)
-    expect(container.textContent).not.toContain(copy.gates.historicalYearShort)
+    expect(container.textContent).not.toContain('Lecture seule')
     expect(getTimetable).toHaveBeenCalledWith(11)
     expect(container.textContent).toContain('Béton armé')
 
@@ -615,14 +689,14 @@ describe('Emploi du temps', () => {
     expect(panel().querySelector('[aria-current="time"]')).toBeNull()
   })
 
-  it('shows the no-enrolment gate and reads no timetable at all', async () => {
+  it('shows the no-enrollment gate and reads no timetable at all', async () => {
     const { client, container } = renderScreen({
       client: fakeClient({ getEnrollments: vi.fn(async () => []) }),
     })
 
     await waitFor(() => expect(state()).toBe('gated'))
-    expect(container.querySelector('[data-gate="no-enrolment"]')?.textContent).toContain(CURRENT)
-    expect(screen.getByRole('link', { name: copy.gates.noEnrolmentAction }).getAttribute('href')).toBe(
+    expect(container.querySelector('[data-gate="no-enrollment"]')?.textContent).toContain(CURRENT)
+    expect(screen.getByRole('link', { name: copy.gates.noEnrollmentAction }).getAttribute('href')).toBe(
       '/fr/inscriptions',
     )
     expect(client.getTimetable).not.toHaveBeenCalled()

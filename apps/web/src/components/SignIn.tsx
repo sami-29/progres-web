@@ -9,8 +9,11 @@ import {
   type SessionIdentity,
   type StorageLike,
 } from '@progres/client'
+import { gradeResult } from '@progres/hooks/grades'
 import { LOCALES, type Locale } from '@progres/i18n'
 import { messages } from '../copy'
+import { DEMO_LATEST_PERIOD } from '../demo/demoFacts'
+import { Grade } from './Grade'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Arrow, ErrorMark, EyeIcon } from '../icons'
 import { href } from '../routes'
@@ -93,8 +96,8 @@ type Problem = 'invalid-credentials' | 'too-many-attempts' | 'upstream-error' | 
  */
 export const signInClasses = {
   root: 'signin-layout',
-  partition: 'partition',
-  grid: 'partition-grid',
+  lead: 'signin-lead',
+  title: 'guide-display',
   work: 'signin-work',
   content: 'signin-content',
   account: 'account',
@@ -113,9 +116,15 @@ export const signInClasses = {
   consent: 'consent-option',
   consentRequired: 'consent-required',
   privacy: 'privacy-notice',
-  demoDivider: 'demo-divider',
+  demoCard: 'signin-demo',
+  demoFigure: 'signin-demo-figure',
+  demoTerm: 'signin-demo-term',
   demo: 'demo-button',
+  source: 'source-link',
 } as const
+
+/** The public repository, so anyone reading the sign-in page can check the code it runs. */
+export const SOURCE_URL = 'https://github.com/sami-29/progres-web'
 
 /**
  * Whether the address carries the session-ended marker a page put there (ADR 0008). The browser's
@@ -136,13 +145,12 @@ const takeEndedMarker = (search: string | undefined): boolean => {
   return true
 }
 
-/** The glass partition's panes: a fixed picture, so its count never changes with the copy. */
-const PANES = Array.from({ length: 18 }, (_, index) => index)
 const LOCALE_LABELS: Record<Locale, string> = { ar: 'العربية', fr: 'FR', en: 'EN' }
 
 export function SignIn({ locale, next, client, isOnline, onSignedIn, storage, search }: SignInProps) {
   const catalog = messages[locale]
   const copy = catalog.signIn
+  const demoResult = gradeResult(DEMO_LATEST_PERIOD.average)
   const online = isOnline ?? (() => navigator.onLine)
   const destination = next ?? href(locale, 'home')
 
@@ -523,22 +531,20 @@ export function SignIn({ locale, next, client, isOnline, onSignedIn, storage, se
         </div>
       </header>
       <main class={signInClasses.root} data-state={problem ?? stage} aria-busy={busy}>
-        <div class={signInClasses.partition} aria-hidden="true">
-          <div class={signInClasses.grid}>
-            {PANES.map((pane) => (
-              <span key={pane} />
-            ))}
-          </div>
+        {/* The task is the display fact on the field, as the class in progress is on Accueil. */}
+        <div class={signInClasses.lead}>
+          <h1 id="sign-in-title" class={signInClasses.title}>
+            {copy.title}
+          </h1>
+          <p class={signInClasses.account}>{copy.account}</p>
+          {sessionEnded && (
+            <p class={signInClasses.account} role="status">
+              {copy.sessionEnded}
+            </p>
+          )}
         </div>
         <section class={signInClasses.work} aria-labelledby="sign-in-title">
           <div class={signInClasses.content}>
-            <h1 id="sign-in-title">{copy.title}</h1>
-            <p class={signInClasses.account}>{copy.account}</p>
-            {sessionEnded && (
-              <p class={signInClasses.account} role="status">
-                {copy.sessionEnded}
-              </p>
-            )}
             <form
               method="post"
               onInput={() => {
@@ -702,20 +708,49 @@ export function SignIn({ locale, next, client, isOnline, onSignedIn, storage, se
                   {copy.back}
                 </button>
               )}
-              <div class={signInClasses.demoDivider} aria-hidden="true">
-                <span>{copy.or}</span>
-              </div>
-              <button
-                class={signInClasses.demo}
-                type="button"
-                data-action="demo"
-                disabled={!mounted || busy}
-                onClick={() => void openDemo()}
+              {/* A stranger deciding whether to type their password can read the code first. */}
+              <a
+                class={signInClasses.source}
+                href={SOURCE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-action="source"
               >
-                {enteringDemo ? copy.enteringDemo : copy.demo}
-              </button>
+                {copy.source}
+              </a>
             </form>
           </div>
+        </section>
+        {/* The other way in, on Accueil's ink block: a piece of the made-up student's Accueil, her
+            latest average as she will see it, then the way into the whole app. */}
+        <section
+          class={signInClasses.demoCard}
+          aria-labelledby="sign-in-demo-title"
+          data-result={demoResult}
+        >
+          <h2 id="sign-in-demo-title">{copy.demoTitle}</h2>
+          <p>{copy.demoBody}</p>
+          <p class={signInClasses.demoFigure}>
+            <span class={signInClasses.demoTerm}>
+              {catalog.accueil.schedule.average} · {locale === 'ar' ? DEMO_LATEST_PERIOD.ar : DEMO_LATEST_PERIOD.fr}
+            </span>
+            <bdi dir="ltr">
+              <Grade locale={locale} score={DEMO_LATEST_PERIOD.average} />
+            </bdi>
+            <span class="guide-capsule" data-tone={demoResult} aria-hidden="true">
+              {catalog.grades[demoResult]}
+            </span>
+          </p>
+          <button
+            class={`${signInClasses.demo} guide-capsule`}
+            type="button"
+            data-action="demo"
+            disabled={!mounted || busy}
+            onClick={() => void openDemo()}
+          >
+            <span>{enteringDemo ? copy.enteringDemo : copy.demo}</span>
+            <Arrow />
+          </button>
         </section>
       </main>
     </>

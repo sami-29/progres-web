@@ -1,7 +1,8 @@
 import { direction, type Locale } from '@progres/i18n'
 import type { ReactNode } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
-import { COLORS, RADIUS, SPACING } from './theme'
+import { Pressable, StyleSheet, View } from 'react-native'
+import { Text } from './Text'
+import { radius, space, themedStyles, type } from '../theme'
 
 export interface SectionProps {
   readonly locale: Locale
@@ -11,6 +12,7 @@ export interface SectionProps {
 
 /** One titled block of a screen: a section header and its rows. */
 export function Section({ locale, title, children }: SectionProps) {
+  const styles = useStyles()
   return (
     <View style={styles.section} testID={`section:${title}`}>
       <Text
@@ -30,12 +32,15 @@ export interface FieldProps {
   readonly value: string
   /** Latin identifiers (a QR payload, a wilaya code) keep their own direction inside Arabic. */
   readonly latin?: boolean
+  /** The first row of a sheet carries no rule above it. */
+  readonly first?: boolean
 }
 
 /** One label and its value. A value MESRS did not send is named by the screen, never blank. */
-export function Field({ locale, label, value, latin = false }: FieldProps) {
+export function Field({ locale, label, value, latin = false, first = false }: FieldProps) {
+  const styles = useStyles()
   return (
-    <View style={styles.field}>
+    <View style={[styles.field, first ? null : styles.ruled]}>
       <Text style={[styles.label, { writingDirection: direction(locale) }]}>{label}</Text>
       <Text
         style={[
@@ -56,8 +61,9 @@ export interface CardProps {
   readonly children?: ReactNode
 }
 
-/** The fiche card every list of records is drawn in. */
+/** The sheet a record is drawn on. */
 export function Card({ children }: CardProps) {
+  const styles = useStyles()
   return <View style={styles.card}>{children}</View>
 }
 
@@ -69,6 +75,7 @@ export interface RowActionProps {
 
 /** The one action a gate or a retry offers: never a disabled control without a reason. */
 export function RowAction({ label, onPress, testID }: RowActionProps) {
+  const styles = useStyles()
   return (
     <Pressable
       accessibilityRole="button"
@@ -81,57 +88,58 @@ export function RowAction({ label, onPress, testID }: RowActionProps) {
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles((colours) => ({
   section: {
-    gap: SPACING.small,
+    gap: space.xs,
   },
   sectionTitle: {
-    color: COLORS.ink,
-    fontSize: 18,
-    fontWeight: '600',
+    ...type.section,
+    color: colours.ink,
   },
   field: {
-    alignItems: 'flex-start',
-    borderBottomColor: COLORS.line,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
     flexDirection: 'row',
-    gap: SPACING.small,
+    gap: space.sm,
     justifyContent: 'space-between',
-    paddingVertical: SPACING.small,
+    minHeight: 52,
+    paddingVertical: space.xs,
+  },
+  ruled: {
+    borderTopColor: colours.rule,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
   label: {
-    color: COLORS.muted,
+    ...type.label,
+    color: colours.secondary,
     flexShrink: 1,
-    fontSize: 14,
   },
   value: {
-    color: COLORS.ink,
+    ...type.body,
+    color: colours.ink,
     flexShrink: 1,
-    fontSize: 16,
-    fontWeight: '500',
+    fontWeight: '800',
   },
   latin: {
     fontVariant: ['tabular-nums'],
   },
   card: {
-    backgroundColor: COLORS.surface,
-    borderColor: COLORS.line,
-    borderRadius: RADIUS.card,
-    borderWidth: StyleSheet.hairlineWidth,
-    gap: SPACING.tight,
-    padding: SPACING.medium,
+    backgroundColor: colours.surface,
+    borderRadius: radius.sheetPhone,
+    gap: space.xs,
+    paddingHorizontal: space.md,
+    paddingVertical: space.xs,
   },
   action: {
     alignItems: 'center',
-    backgroundColor: COLORS.green,
-    borderRadius: RADIUS.control,
+    alignSelf: 'flex-start',
+    backgroundColor: colours.action,
+    borderRadius: radius.control,
     justifyContent: 'center',
-    minHeight: SPACING.tap,
-    paddingHorizontal: SPACING.large,
+    minHeight: space.tap,
+    paddingHorizontal: space.lg,
   },
   actionLabel: {
-    color: COLORS.surface,
-    fontSize: 16,
-    fontWeight: '600',
+    ...type.control,
+    color: colours['on-action'],
   },
-})
+}))

@@ -4,7 +4,7 @@ import { LOCALES, interpolate, messages } from '@progres/i18n'
 describe('interpolate', () => {
   it('fills every named placeholder from the catalogue', () => {
     for (const locale of LOCALES) {
-      const rendered = interpolate(messages[locale].gates.historicalYear, { year: '2023-2024' })
+      const rendered = interpolate(messages[locale].gates.noEnrollment, { year: '2023-2024' })
       expect(rendered, locale).toContain('2023-2024')
       expect(rendered, locale).not.toContain('{{')
     }

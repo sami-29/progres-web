@@ -3,6 +3,7 @@ import type {
   OfferId,
   LevelId,
   Period,
+  PeriodReport,
   ProgresClient,
   SessionIdentity,
   TimetableSession,
@@ -25,7 +26,7 @@ import { useAppServices, useYearSelection } from '../appContext'
 import { cachedStudentKeys } from '../cache/savedCopy'
 import { isOfflineFailure } from '../net/connectivity'
 import type { NotesData } from './notesModel'
-import type { YearScope } from './yearScope'
+import { scopeGate, type YearScope } from './yearScope'
 
 /** A cache without one attributable student has no live keys; nothing is ever fetched under it. */
 const UNATTRIBUTABLE_STUDENT = '00000000-0000-4000-8000-000000000000'
@@ -78,7 +79,7 @@ export interface AcademicSession {
   readonly sessionState: SessionState
   readonly keys: StudentKeys
   readonly scope: YearScope
-  /** The two reads behind the year: the enrolments and the current academic year. */
+  /** The two reads behind the year: the enrollments and the current academic year. */
   readonly scopeQuery: ScreenQueryResult<ScopeData>
   readonly online: boolean
   readonly chooseYear: (selection: YearSelection) => void
@@ -88,6 +89,26 @@ export interface AcademicSession {
 export interface ScopeData {
   readonly enrollments: YearScope['enrollments']
   readonly currentYearCode: string | null
+}
+
+/** No gate before the year is read: an unanswered list of enrollments is not "no enrollment". */
+export const knownScopeGate = (academic: AcademicSession) =>
+  academic.scope.selected === null && academic.scopeQuery.status !== 'success'
+    ? null
+    : scopeGate(academic.scope)
+
+/** The schedule's own timestamp and rows survive a failed refresh of either read. */
+function scheduleQuery<T>(
+  academic: AcademicSession,
+  query: ScreenQueryResult<T>,
+): ScreenQueryResult<T> {
+  if (academic.scopeQuery.status === 'error') {
+    return { ...query, status: 'error', error: academic.scopeQuery.error }
+  }
+  if (academic.scopeQuery.status === 'pending' && academic.scope.selected === null) {
+    return { status: 'pending' }
+  }
+  return query
 }
 
 const keysFor = (
@@ -174,7 +195,7 @@ export function useAcademic(client: ProgresClient): AcademicSession {
   }
 }
 
-/** Emploi du temps: one enrolment's week, Slow tier (a published week does not change hourly). */
+/** Emploi du temps: one enrollment's week, Slow tier (a published week does not change hourly). */
 export function useTimetable(academic: AcademicSession, client: ProgresClient) {
   const diaId = academic.scope.selected?.diaId ?? null
   const tier = resolveFreshnessTier(
@@ -190,9 +211,7 @@ export function useTimetable(academic: AcademicSession, client: ProgresClient) {
   })
   const query = toQueryResult<readonly TimetableSession[]>(result)
   return {
-    query: combineQuery<readonly TimetableSession[]>([academic.scopeQuery, query], () =>
-      result.data ?? [],
-    ),
+    query: scheduleQuery(academic, query),
     online: academic.online && onlineFrom([query]),
     refetch: () => {
       academic.refetchScope()
@@ -201,12 +220,12 @@ export function useTimetable(academic: AcademicSession, client: ProgresClient) {
   }
 }
 
-/** Planning examens: MESRS addresses the schedule by offer and level, not by enrolment. */
+/** Planning examens: MESRS addresses the schedule by offer and level, not by enrollment. */
 export function useExamSchedule(academic: AcademicSession, client: ProgresClient) {
   const selection = academic.scope.selected
-  const enrolment = academic.scope.enrollments.find((entry) => entry.id === selection?.diaId)
-  const offerId: OfferId | null = enrolment?.offer.id ?? null
-  const levelId: LevelId | null = enrolment?.offer.levelId ?? null
+  const enrollment = academic.scope.enrollments.find((entry) => entry.id === selection?.diaId)
+  const offerId: OfferId | null = enrollment?.offer.id ?? null
+  const levelId: LevelId | null = enrollment?.offer.levelId ?? null
   const tier = resolveFreshnessTier('slow', selection?.yearCode ?? null, academic.scope.currentYearCode)
 
   const result = useProgresQuery(client, {
@@ -222,7 +241,7 @@ export function useExamSchedule(academic: AcademicSession, client: ProgresClient
   })
   const query = toQueryResult<readonly ExamScheduleEntry[]>(result)
   return {
-    query: combineQuery<readonly ExamScheduleEntry[]>([academic.scopeQuery, query], () => result.data ?? []),
+    query: scheduleQuery(academic, query),
     online: academic.online && onlineFrom([query]),
     refetch: () => {
       academic.refetchScope()
@@ -231,17 +250,32 @@ export function useExamSchedule(academic: AcademicSession, client: ProgresClient
   }
 }
 
+/** The period bilans the averages on Notes come from, under the key Relevé and Home also read. */
+export function useBilans(academic: AcademicSession, client: ProgresClient) {
+  const selection = academic.scope.selected
+  const diaId = selection?.diaId ?? null
+
+  return useProgresQuery(client, {
+    key: academic.keys.bilan({ yearCode: selection?.yearCode ?? null, diaId: diaId ?? 0 }),
+    tier: resolveFreshnessTier('live', selection?.yearCode ?? null, academic.scope.currentYearCode),
+    fetch: ({ session }) =>
+      diaId === null
+        ? Promise.resolve([] as PeriodReport[])
+        : client.listPeriodReports(session.uuid, diaId),
+  })
+}
+
 /**
- * One enrolment's grades: its level's periods, then both segments. The periods are read once and
+ * One enrollment's grades: its level's periods, then both segments. The periods are read once and
  * shared by the two grade queries, so the notes list and the grade detail behind it hit the same
  * cached entries instead of asking MESRS again.
  */
 export function useGrades(academic: AcademicSession, client: ProgresClient) {
   const { queryClient } = useAppServices()
   const selection = academic.scope.selected
-  const enrolment = academic.scope.enrollments.find((entry) => entry.id === selection?.diaId)
+  const enrollment = academic.scope.enrollments.find((entry) => entry.id === selection?.diaId)
   const diaId = selection?.diaId ?? null
-  const levelId = enrolment?.offer.levelId ?? null
+  const levelId = enrollment?.offer.levelId ?? null
   const scope = { yearCode: selection?.yearCode ?? null, diaId: diaId ?? 0 }
   const tier = resolveFreshnessTier('live', selection?.yearCode ?? null, academic.scope.currentYearCode)
 
@@ -289,8 +323,24 @@ export function useGrades(academic: AcademicSession, client: ProgresClient) {
     cc: cc.data ?? [],
   })
 
+  const read = combineQuery<NotesData>([periodsState, examState, ccState], data)
+  // Grades already held survive a failed refetch: the screen dates them instead of dropping them.
+  const held: ScreenQueryResult<NotesData> =
+    read.status === 'error' && exam.data !== undefined && cc.data !== undefined
+      ? {
+          ...read,
+          data: data(),
+          dataUpdatedAt: Math.min(exam.dataUpdatedAt, cc.dataUpdatedAt),
+        }
+      : read
+  const { scopeQuery } = academic
+
   return {
-    query: combineQuery<NotesData>([academic.scopeQuery, periodsState, examState, ccState], data),
+    // With no year read at all there is nothing to hold: the failure is the screen.
+    query:
+      academic.scope.selected === null && scopeQuery.status === 'error'
+        ? { status: 'error' as const, error: scopeQuery.error }
+        : scheduleQuery(academic, held),
     online: academic.online && onlineFrom([examState, ccState]),
     refetch: () => {
       academic.refetchScope()

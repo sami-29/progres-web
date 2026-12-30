@@ -1,10 +1,12 @@
 import { messages } from '@progres/i18n'
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
+import { Pressable, View } from 'react-native'
+import { StateEmpty, StateError } from '../components/ScreenStates'
+import { Text } from '../components/Text'
 import { useAppServices, useYearSelection } from '../appContext'
+import { GuideField, GuidePage, useGuideFrameStyles } from '../components/GuideFrame'
 import { Notice, SkeletonBlock } from '../components/notices'
-import { YearSelector } from '../components/YearSelector'
+import { YearPicker } from '../components/YearPicker'
 import {
   initialEnrollments,
   loadEnrollments,
@@ -12,14 +14,16 @@ import {
   type EnrollmentsModel,
   type EnrollmentRow,
 } from '../screens/enrollments'
-import { colours, radius, space, type } from '../theme'
+import { radius, space, themedStyles, type } from '../theme'
 
 /**
- * Mes inscriptions: current and previous enrolments with group and section, and the one place
+ * Mes inscriptions: current and previous enrollments with group and section, and the one place
  * where the year is switched. The switch writes the same persisted selection every academic
  * screen reads, so it is a global change, not a local filter.
  */
 export function EnrollmentsScreen() {
+  const styles = useStyles()
+  const guide = useGuideFrameStyles()
   const app = useAppServices()
   const yearSelection = useYearSelection()
   const locale = app.language.state().locale
@@ -59,67 +63,75 @@ export function EnrollmentsScreen() {
   const choose = (row: EnrollmentRow): Promise<void> =>
     selectEnrollmentYear(yearSelection, row.selection)
 
-  return (
-    <SafeAreaView edges={['bottom']} style={styles.safe}>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <Text style={styles.title}>{model.title}</Text>
+  const shows = model.state === 'ready' || model.state === 'cached' || model.state === 'saved-copy'
 
+  return (
+    <GuidePage locale={locale}>
+      <Text style={guide.hiddenTitle}>{model.title}</Text>
+      <GuideField locale={locale}>
+        {model.state === 'loading' ? <SkeletonBlock height={96} /> : null}
+        {shows ? (
+          <>
+            <View style={guide.sheet}>
+              <YearPicker
+                locale={locale}
+                options={model.yearOptions}
+                selectedDiaId={model.selected?.diaId ?? null}
+                currentYearCode={model.currentYearCode}
+                onSelect={(choice) => {
+                  const row = model.rows.find((entry) => entry.id === choice.diaId)
+                  if (row !== undefined) void choose(row)
+                }}
+              />
+            </View>
+            {model.standing === null ? null : model.standing.detail === null ? (
+              <Text style={guide.sentence}>{model.standing.headline}</Text>
+            ) : (
+              <View style={guide.section}>
+                <Text style={guide.display}>{model.standing.headline}</Text>
+                <Text style={styles.detail}>{model.standing.detail}</Text>
+              </View>
+            )}
+          </>
+        ) : null}
+      </GuideField>
+
+      <View style={guide.content}>
         {model.banner === null ? null : <Notice message={model.banner} />}
 
         {model.state === 'error' ? (
-          <Notice
-            message={model.error ?? copy.state.error}
-            action={model.retry}
-            onAction={() => void reload()}
-            tone="error"
-          />
+          <StateError locale={locale} message={model.error} onRetry={() => void reload()} />
         ) : null}
 
-        {model.state === 'empty' ? <Notice message={model.empty ?? ''} tone="empty" /> : null}
+        {model.state === 'empty' ? <StateEmpty message={model.empty ?? ''} /> : null}
 
         {model.state === 'loading' ? (
-          <View style={styles.rows}>
+          <>
             <SkeletonBlock height={92} />
             <SkeletonBlock height={92} />
-          </View>
+          </>
         ) : null}
 
-        {model.state === 'ready' || model.state === 'cached' || model.state === 'saved-copy' ? (
-          <>
-            <YearSelector
-              locale={locale}
-              options={model.yearOptions}
-              selected={model.selected}
-              currentYearCode={model.currentYearCode}
-              mode="chooser"
-              onSelect={(choice) => {
-                const row = model.rows.find((entry) => entry.id === choice.diaId)
-                if (row !== undefined) void choose(row)
-              }}
-            />
-
-            <View style={styles.rows}>
-              {model.rows.map((row) => (
+        {shows ? (
+          <View style={guide.sheet}>
+            {model.rows.map((row, index) => (
+              <Fragment key={row.id}>
+                {index === 0 ? null : <View style={guide.rule} />}
                 <View
-                  key={row.id}
-                  style={[styles.row, row.selected ? styles.rowSelected : null]}
+                  style={[styles.row, row.selected ? guide.rowNow : null]}
                   accessibilityState={{ selected: row.selected }}
                 >
                   <View style={styles.rowHead}>
                     <Text style={styles.year}>{row.yearCode ?? ''}</Text>
-                    <Text style={styles.field}>{row.field}</Text>
+                    <Text style={styles.year}>{row.field}</Text>
                   </View>
 
                   {row.groups.length === 0 ? (
-                    <Text style={styles.groupMissing}>{model.groupMissing}</Text>
+                    <Text style={guide.muted}>{model.groupMissing}</Text>
                   ) : (
-                    row.groups.map((group, index) => (
-                      <Text key={index} style={styles.group}>
-                        <Text style={styles.groupLabel}>{model.groupLabel} </Text>
-                        {group.name ?? ''}
-                        {'  '}
-                        <Text style={styles.groupLabel}>{model.sectionLabel} </Text>
-                        {group.section ?? ''}
+                    row.groups.map((line, position) => (
+                      <Text key={position} style={styles.group}>
+                        {line}
                       </Text>
                     ))
                   )}
@@ -134,77 +146,47 @@ export function EnrollmentsScreen() {
                     </Pressable>
                   )}
                 </View>
-              ))}
-            </View>
-          </>
+              </Fragment>
+            ))}
+          </View>
         ) : null}
-      </ScrollView>
-    </SafeAreaView>
+      </View>
+    </GuidePage>
   )
 }
 
-const styles = StyleSheet.create({
-  safe: {
-    backgroundColor: colours.page,
-    flex: 1,
-  },
-  content: {
-    gap: space.lg,
-    padding: space.lg,
-    paddingBottom: space.xxl,
-  },
-  title: {
-    ...type.title,
-    color: colours.green,
-  },
-  rows: {
-    gap: space.md,
+const useStyles = themedStyles((colours) => ({
+  detail: {
+    ...type.subheading,
+    color: colours.ink,
   },
   row: {
-    backgroundColor: colours.white,
-    borderColor: colours.ring,
-    borderRadius: radius.panel,
-    borderWidth: 1,
     gap: space.xs,
-    padding: space.lg,
-  },
-  rowSelected: {
-    borderColor: colours.green,
-    borderWidth: 2,
+    padding: space.sm,
   },
   rowHead: {
-    alignItems: 'baseline',
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: space.sm,
+    gap: space.xs,
   },
   year: {
     ...type.subheading,
-    color: colours.green,
-  },
-  field: {
-    ...type.body,
     color: colours.ink,
   },
   group: {
     ...type.body,
     color: colours.ink,
   },
-  groupLabel: {
-    ...type.label,
-    color: colours.muted,
-  },
-  groupMissing: {
-    ...type.small,
-    color: colours.muted,
-  },
   select: {
     alignSelf: 'flex-start',
-    paddingVertical: space.sm,
+    backgroundColor: colours.ground,
+    borderRadius: radius.capsule,
+    justifyContent: 'center',
+    minHeight: space.tap,
+    paddingHorizontal: space.lg,
   },
   selectLabel: {
-    ...type.body,
-    color: colours.green,
-    fontWeight: '800',
+    ...type.control,
+    color: colours.ink,
   },
-})
+}))

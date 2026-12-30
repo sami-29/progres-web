@@ -88,7 +88,7 @@ describe('the year selection persists across a reload', () => {
   })
 })
 
-describe('which enrolment a screen reads', () => {
+describe('which enrollment a screen reads', () => {
   const enrollments = [previous, current, older]
 
   it('selects the current academic year when nothing was chosen', () => {
@@ -97,7 +97,7 @@ describe('which enrolment a screen reads', () => {
     ).toEqual({ uuid: STUDENT, diaId: 12, yearCode: CURRENT })
   })
 
-  it('keeps the chosen year while that enrolment still exists', () => {
+  it('keeps the chosen year while that enrollment still exists', () => {
     const stored = { uuid: STUDENT, diaId: 11, yearCode: '2025-2026' }
 
     expect(
@@ -105,7 +105,7 @@ describe('which enrolment a screen reads', () => {
     ).toEqual({ uuid: STUDENT, diaId: 11, yearCode: '2025-2026' })
   })
 
-  it('falls back to the current year when the chosen enrolment is gone', () => {
+  it('falls back to the current year when the chosen enrollment is gone', () => {
     const stored = { uuid: STUDENT, diaId: 99, yearCode: '2019-2020' }
 
     expect(
@@ -122,13 +122,13 @@ describe('which enrolment a screen reads', () => {
     }
   })
 
-  it('selects nothing when the student has no enrolment', () => {
+  it('selects nothing when the student has no enrollment', () => {
     expect(
       resolveYearSelection({ uuid: STUDENT, enrollments: [], currentYearCode: CURRENT, stored: null }),
     ).toBeNull()
   })
 
-  it('returns the enrolment’s own year code for the chosen id', () => {
+  it('returns the enrollment’s own year code for the chosen id', () => {
     const stored = { uuid: STUDENT, diaId: 12, yearCode: '1999-2000' }
 
     expect(

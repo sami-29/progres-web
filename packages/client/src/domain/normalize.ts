@@ -122,7 +122,7 @@ export function toEnrollment(w: WireDia): Enrollment {
   }
 }
 
-/** A payload that is not an array is no enrolment at all, never one invented row. */
+/** A payload that is not an array is no enrollment at all, never one invented row. */
 export function toEnrollments(rows: readonly WireDia[] | null | undefined): Enrollment[] {
   if (!Array.isArray(rows)) return []
   return rows.filter(isRecord).map((row) => toEnrollment(row))
@@ -301,20 +301,31 @@ export function toExamSchedule(rows: readonly WireExam[] | null | undefined): Ex
   }))
 }
 
-/** A payload that is not an array is no announcement at all, never one invented banner. */
+/** Whether a text pair says anything in either language. */
+const hasText = (pair: LocalizedText): boolean => pair.fr !== null || pair.ar !== null
+
+/**
+ * A payload that is not an array is no announcement at all, never one invented banner. A banner
+ * with no words in French or Arabic is dropped: neither client draws a banner's image on its own,
+ * so it would be an empty block.
+ */
 export function toAnnouncements(
   rows: readonly WireBanner[] | null | undefined,
 ): Announcement[] {
   if (!Array.isArray(rows)) return []
-  return rows.filter(isRecord).map((w) => {
+  return rows.filter(isRecord).flatMap((w) => {
+    const title = text(w.titleFr, w.titleAr)
     const description = text(w.descriptionFr, w.descriptionAr)
-    return {
-      id: typeof w.id === 'number' ? w.id : null,
-      title: text(w.titleFr, w.titleAr),
-      description: description.fr === null && description.ar === null ? null : description,
-      url: emptyToNull(w.url),
-      image: emptyToNull(w.image),
-    }
+    if (!hasText(title) && !hasText(description)) return []
+    return [
+      {
+        id: typeof w.id === 'number' ? w.id : null,
+        title,
+        description: hasText(description) ? description : null,
+        url: emptyToNull(w.url),
+        image: emptyToNull(w.image),
+      },
+    ]
   })
 }
 

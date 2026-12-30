@@ -101,7 +101,8 @@ describe('Mes inscriptions reload path', () => {
     mounted.push(tree)
     expect(load).toHaveBeenCalledTimes(1)
 
-    const button = [...tree.container.querySelectorAll('button')].find((entry) =>
+    await press(tree.container.querySelector('[data-testid="year-picker"]')!)
+    const button = [...tree.container.querySelectorAll('[data-testid^="year-picker:"]')].find((entry) =>
       entry.textContent?.includes(PREVIOUS),
     )
     await press(button!)

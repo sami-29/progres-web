@@ -1,3 +1,4 @@
+import { interpolate } from './interpolate'
 import { type Locale } from './messages'
 
 /** A label MESRS ships in more than one language; French is the Latin-script upstream pair. */
@@ -104,4 +105,86 @@ export function formatScore(locale: Locale, score: number): string {
     maximumFractionDigits: 2,
     useGrouping: false,
   }).format(score)
+}
+
+/** A date with no time is a calendar day: read at local noon so no time zone moves it a day. */
+const instantOf = (value: string): number => {
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  return day === null
+    ? Date.parse(value)
+    : new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3]), 12).getTime()
+}
+
+/**
+ * A date MESRS sent as a string, written the way every screen writes that kind of date: the full
+ * date for a date that stands alone, the numeric one on a card. A string that is not a date is
+ * shown as it was sent.
+ */
+export const readableDate = (
+  value: string,
+  locale: Locale,
+  form: 'full' | 'numeric' = 'full',
+): string => {
+  const at = instantOf(value)
+  if (!Number.isFinite(at)) return value
+  return form === 'full' ? formatLongDate(locale, at) : formatDate(locale, at)
+}
+
+/** The three ways the grade detail writes an appeal window; each app passes its own copy. */
+export interface AppealWindowTemplates {
+  readonly window: string
+  readonly windowUntil: string
+  readonly windowFrom: string
+}
+
+/**
+ * An appeal window as a sentence. A deadline is a date a student reads and acts on, so each end is
+ * written out on the Algiers calendar, never as the wire's ISO string; a string that is not a date
+ * is shown as it was sent. `null` when MESRS gave no window.
+ */
+export function appealWindowText(
+  window: { readonly opens: string | null; readonly closes: string | null } | null,
+  locale: Locale,
+  templates: AppealWindowTemplates,
+): string | null {
+  if (window === null) return null
+  const when = (raw: string | null): string => {
+    if (raw === null) return ''
+    const at = Date.parse(raw)
+    return Number.isFinite(at) ? formatLongDate(locale, at, 'Africa/Algiers') : raw
+  }
+  if (window.opens !== null && window.closes !== null) {
+    return interpolate(templates.window, { from: when(window.opens), to: when(window.closes) })
+  }
+  if (window.closes !== null) return interpolate(templates.windowUntil, { to: when(window.closes) })
+  return interpolate(templates.windowFrom, { from: when(window.opens) })
+}
+
+const KNOWN_GROUP_PREFIX = /^(?:groupe?|section|الفوج|القسم)(?:\s|$)/iu
+
+/** A group or section name with its word before it, unless MESRS already wrote one. */
+const labelledPart = (label: string, value: string | null): string | null => {
+  const trimmed = value?.trim() ?? ''
+  if (trimmed === '') return null
+  if (KNOWN_GROUP_PREFIX.test(trimmed)) return trimmed
+  if (trimmed.toLowerCase().startsWith(label.toLowerCase())) {
+    const rest = trimmed.slice(label.length)
+    if (rest === '' || /^\s/u.test(rest)) return trimmed
+  }
+  return `${label} ${trimmed}`
+}
+
+/**
+ * One enrollment group as one line: "Groupe 1 Section A". MESRS writes the word itself in some
+ * names ("Groupe 1"), so a name that already says it is never labelled twice. `null` when the
+ * group has neither name nor section.
+ */
+export function groupLine(
+  group: { readonly name: string | null; readonly section: string | null },
+  labels: { readonly group: string; readonly section: string },
+): string | null {
+  const parts = [labelledPart(labels.group, group.name), labelledPart(labels.section, group.section)].filter(
+    (part): part is string => part !== null,
+  )
+  return parts.length === 0 ? null : parts.join(' ')
 }

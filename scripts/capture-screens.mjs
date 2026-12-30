@@ -8,13 +8,25 @@
 //   node scripts/capture-screens.mjs                 # every screen and state
 //   node scripts/capture-screens.mjs accueil notes   # only these screens
 //
-// Screens: connexion, the keys of SCREENS below, `notes-states` (Loading, Empty, Error and Gated
-// at 390) and `situation-closed`. Env:
+// Screens: connexion, `connexion-states` (the prerendered frame, the refused consent, the call in
+// flight, the second factor, each sign-in error, a session that ended and the focus ring),
+// `cgu-states` (the prerendered frame, Loading, Error, offline, sending, unconfirmed, the focus
+// ring and the gate in front of Accueil), the keys of SCREENS below, `notes-states` (Loading, Empty, Error, Cached and
+// Gated at 390), `releve-states` (the same five, a failed and a missing year, the simulator, the
+// focus ring and print media, which fails on any painted ground), `notes-detail-states` (the same
+// five, a failed mark and every appeal state, at 390 and 1440), `cartes-states` (the prerendered
+// frame, Loading, the no-enrollment gate, offline, the printed page and the student card alone),
+// `profil-states` (the prerendered frame, Loading, no photo, Error, Cached, the sign-out question
+// and the focus ring), `quitus-states`, `situation-administrative-states`, `inscriptions-states`, `transport-states` (with
+// the inactive, unrequested and card-less answers), `hebergement-states` (with two records) and
+// `situation-closed`. Env:
 //   CAPTURE_DIR      default .scratch/captures (gitignored)
 //   CAPTURE_PORT     default 4483; give each concurrent run its own
 //   CAPTURE_LOCALES  default fr,ar
 //   CAPTURE_SCHEMES  default light,dark
 //   CAPTURE_WIDTHS   default 390,1280
+//   CAPTURE_NOW      the fixed clock, an ISO time; default 2026-12-02T07:00:00+01:00
+//                    (09:05 puts Accueil mid-class, with its progress bar)
 //   CAPTURE_CHROME   a Chrome binary; default Playwright's own Chromium
 //                    (`pnpm exec playwright-core install chromium` fetches it)
 //
@@ -74,7 +86,7 @@ await new Promise((resolve) => server.listen(PORT, '127.0.0.1', resolve))
 const BASE = `http://127.0.0.1:${PORT}`
 
 // Wednesday 2 December 2026, 07:00 in Algiers.
-const NOW = Date.parse('2026-12-02T07:00:00+01:00')
+const NOW = Date.parse(process.env.CAPTURE_NOW ?? '2026-12-02T07:00:00+01:00')
 const UUID = '3f0c8f0e-9b2a-4c1d-8f7e-2b6a5d4c3b1a'
 const DIA = 12
 const DIA_PREVIOUS = 11
@@ -376,6 +388,10 @@ const discharge = [
   },
 ]
 
+const clearedDischarge = [
+  { sit_dep: true, sit_bf: true, sit_bc: true, sit_ru: true, sit_brs: true },
+]
+
 const transportRequest = {
   id: 5501,
   dateDemandeTransport: '2026-09-20',
@@ -420,11 +436,25 @@ const HANG = Symbol('hang')
 /**
  * The answers of one scenario. `opts`: `cgu` (terms not accepted yet), `noEnrollments`,
  * `emptyNotes`, `failNotes` (HTTP 500 on the grade endpoints), `hangNotes` (exam grades never
- * answer).
+ * answer), `failAppeal` (HTTP 500 on the appeal call), `emptyReport`, `failReport`, `hangReport`
+ * (the transcript reads), `noAnnual` and `failedYear` (the annual bilan), `hangEnrollments`,
+ * `hangPhoto`, `noPhoto` and `failProfile` (the screen's own student read). `hangStudent` and
+ * `failStudent` answer the terms gate's read, `hangTerms` and `failTerms` its write; `noMfa`,
+ * `hangMfa` and `loginStatus` answer a sign-in. `onRecord` gives the
+ * situation an absence and a debt; `reads` (`hang`, `fail` or `empty`) answers the discharge and
+ * situation reads that way, and `hang` also holds the enrollment groups; `clearedAll` delivers the
+ * quitus, `yearCode` moves the current year and `failYear` fails it.
  */
 function answer(url, opts, unhandled) {
   const p = new URL(url).pathname.replace(/^\/api\/infos/, '')
+  if (p.endsWith('/mfa/isMfaEnabled')) return opts.hangMfa ? HANG : json({ mfaEnable: opts.noMfa !== true })
+  if (p === '/api/authentication/v1/') return json({ message: 'no' }, opts.loginStatus ?? 401)
   if (/\/individu$/.test(p)) {
+    // The CGU gate reads the student first; `failProfile` fails only the screen's own read.
+    opts.studentReads = (opts.studentReads ?? 0) + 1
+    if (opts.hangStudent) return HANG
+    if (opts.failStudent) return json({ message: 'boom' }, 500)
+    if (opts.failProfile && opts.studentReads > 1) return json({ message: 'boom' }, 500)
     return json({
       id: 7,
       nomLatin: 'Mansouri',
@@ -438,13 +468,22 @@ function answer(url, opts, unhandled) {
       accepter_cgu: opts.cgu !== true,
     })
   }
-  if (/\/bac\/[^/]+\/dias$/.test(p)) return json(opts.noEnrollments ? [] : enrollments)
+  if (/\/bac\/[^/]+\/dias$/.test(p)) {
+    if (opts.hangEnrollments) return HANG
+    return json(opts.noEnrollments ? [] : enrollments)
+  }
   if (p.startsWith('/image/')) {
+    if (opts.hangPhoto) return HANG
+    if (opts.noPhoto) return json({}, 404)
     return { status: 200, contentType: 'image/svg+xml', body: PHOTO }
   }
-  if (p === '/AnneeAcademiqueEncours') return json({ id: 4, code: '2026/2027' })
+  if (p === '/AnneeAcademiqueEncours') {
+    if (opts.failYear) return json({ message: 'boom' }, 500)
+    return json({ id: 4, code: opts.yearCode ?? '2026/2027' })
+  }
   if (p === '/bannerInformations') return json(banners)
   if (/^\/dia\/\d+\/groups$/.test(p)) {
+    if (opts.reads === 'hang') return HANG
     return json([
       {
         id: 91,
@@ -470,16 +509,45 @@ function answer(url, opts, unhandled) {
   }
   if (/^\/seanceEmploi\/inscription\/\d+$/.test(p)) return json(timetable)
   if (/^\/Examens\/\d+\/niveau\/\d+\/examens$/.test(p)) return json(exams)
-  if (/\/periode\/bilans$/.test(p)) return json(periodReports)
-  if (/\/annuel\/bilan$/.test(p)) return json(annualReport)
-  if (/\/quitus$/.test(p)) return json(discharge)
-  if (/\/(absences|exclusions|conges)$/.test(p)) return json([])
-  if (p.startsWith('/dettes/')) return json({})
-  if (p.startsWith('/demandeTransport/')) return json(transportRequest)
-  if (p.startsWith('/getCardeTransportSetram/')) return json(setramCard)
-  if (p.startsWith('/wilayaInscription/')) return json('31')
-  if (/\/demandesHebregement$/.test(p)) return json(accommodations)
-  if (p.startsWith('/acceptecgu/')) return json({})
+  if (/\/periode\/bilans$/.test(p)) {
+    if (opts.hangReport) return HANG
+    if (opts.failReport) return json({ message: 'boom' }, 500)
+    return json(opts.emptyReport ? [] : periodReports)
+  }
+  if (/\/annuel\/bilan$/.test(p)) {
+    if (opts.failReport) return json({ message: 'boom' }, 500)
+    if (opts.emptyReport || opts.noAnnual) return json([])
+    return json(opts.failedYear ? [{ ...annualReport[0], moyenne: 9.42, creditAcquis: 38 }] : annualReport)
+  }
+  if (/\/(quitus|absences|exclusions|conges)$/.test(p) || p.startsWith('/dettes/')) {
+    if (opts.reads === 'hang') return HANG
+    if (opts.reads === 'fail') return json({ message: 'boom' }, 500)
+    const debts = p.startsWith('/dettes/')
+    if (opts.reads === 'empty') return json(debts ? {} : [])
+    if (p.endsWith('/quitus')) return json(opts.clearedAll ? clearedDischarge : discharge)
+    if (debts) return json(opts.onRecord ? { montant: 1 } : {})
+    return json(opts.onRecord && p.endsWith('/absences') ? [{ id: 1 }] : [])
+  }
+  if (/^\/(demandeTransport|getCardeTransportSetram|wilayaInscription)\/|\/demandesHebregement$/.test(p)) {
+    if (opts.reads === 'hang') return HANG
+    if (opts.reads === 'fail') return json({ message: 'boom' }, 500)
+    if (p.startsWith('/demandeTransport/')) {
+      if (opts.reads === 'empty' || opts.noRequest) return json({})
+      return json({ ...transportRequest, transportPayed: opts.unpaid !== true })
+    }
+    if (p.startsWith('/getCardeTransportSetram/')) {
+      return json(opts.reads === 'empty' || opts.noSetram ? {} : setramCard)
+    }
+    if (p.startsWith('/wilayaInscription/')) return json(opts.reads === 'empty' ? '' : '31')
+    if (opts.reads === 'empty') return json([])
+    // A second record of the selected year, to show two sheets.
+    return json(opts.twoRecords ? [accommodations[0], { ...accommodations[1], anneeAcademiqueLibelleFr: '2026/2027' }] : accommodations)
+  }
+  if (p.startsWith('/acceptecgu/')) {
+    if (opts.hangTerms) return HANG
+    return opts.failTerms ? json({ message: 'boom' }, 500) : json({})
+  }
+  if (p.includes('/recours/')) return opts.failAppeal ? json({ message: 'boom' }, 500) : json({})
   unhandled.add(p)
   return json([])
 }
@@ -491,7 +559,8 @@ const written = []
 const problems = []
 const unhandled = new Set()
 
-async function context(scheme, width, { signedIn = true } = {}) {
+/** `now` is the page's clock: a stamp older than the idle limit would sign the page out. */
+async function context(scheme, width, { signedIn = true, now = NOW } = {}) {
   const ctx = await browser.newContext({
     viewport: { width, height: width >= 1000 ? 900 : 844 },
     deviceScaleFactor: 1,
@@ -512,7 +581,7 @@ async function context(scheme, width, { signedIn = true } = {}) {
       [
         [
           ['progres.session', JSON.stringify(session)],
-          ['progres.last-activity', String(NOW)],
+          ['progres.last-activity', String(now)],
         ],
       ],
     )
@@ -623,20 +692,21 @@ const SCREENS = {
     slug: 'situation-administrative',
     waits: ['main.situation-administrative[data-state="ready"] li > button[aria-expanded]'],
     open: true,
+    onRecord: true,
   },
   quitus: { slug: 'quitus', waits: ['main.quitus[data-state="ready"] li[data-level]'] },
   transport: { slug: 'transport', waits: ['main.transport[data-state="ready"] figure[data-qr]'] },
   hebergement: {
     slug: 'hebergement',
-    waits: ['main.hebergement[data-state="ready"] li[data-record="1"]'],
+    waits: ['main.hebergement[data-state="ready"] li[data-record]'],
   },
 }
 
 async function captureScreen(name, locale, scheme, width) {
   const tag = `${name}-${locale}-${scheme}-${width}`
   const def = SCREENS[name]
-  const ctx = await context(scheme, width)
-  const opts = { cgu: def.cgu === true, now: def.now }
+  const ctx = await context(scheme, width, { now: def.now })
+  const opts = { cgu: def.cgu === true, now: def.now, onRecord: def.onRecord }
   const pg = await newPage(ctx, tag, opts)
   try {
     if (def.flow) {
@@ -661,7 +731,7 @@ async function captureScreen(name, locale, scheme, width) {
       }
       if (def.open) {
         await pg.locator('li > button[aria-expanded]').first().click()
-        await need(pg, tag, 'section[data-segment][data-state="ready"]')
+        await need(pg, tag, 'section[data-segment]')
       }
     }
     await shot(pg, tag)
@@ -684,9 +754,52 @@ async function captureConnexion(locale, scheme, width) {
   }
 }
 
+// Connexion: what paints before any script, then each thing a submit can show.
+const CONNEXION_SHOTS = {
+  'state-boot': { boot: true },
+  'consent-refused': { submit: true, consent: false, wait: '.consent-required' },
+  checking: { opts: { hangMfa: true }, submit: true, wait: '.running-label' },
+  'second-factor': { submit: true, wait: 'main[data-state="second-factor"]' },
+  'invalid-credentials': { opts: { noMfa: true }, submit: true, wait: 'main[data-state="invalid-credentials"]' },
+  'too-many-attempts': { opts: { noMfa: true, loginStatus: 429 }, submit: true, wait: 'main[data-state="too-many-attempts"]' },
+  'upstream-error': { opts: { noMfa: true, loginStatus: 500 }, submit: true, wait: 'main[data-state="upstream-error"]' },
+  'state-offline': { offline: true, submit: true, wait: 'main[data-state="offline"]' },
+  'session-ended': { query: '?ended=1', wait: '.signin-content [role="status"]' },
+  'focus-ring': { focus: '.demo-button' },
+}
+
+async function captureConnexionState(name, locale, scheme, width) {
+  const tag = `${name}-connexion-${locale}-${scheme}-${width}`
+  const def = CONNEXION_SHOTS[name]
+  const ctx = await context(scheme, width, { signedIn: false })
+  const pg = await newPage(ctx, tag, { ...def.opts })
+  try {
+    if (def.boot) await pg.route('**/_astro/**', (route) => route.abort())
+    await open(pg, locale, 'connexion', def.query ?? '')
+    if (def.boot) await need(pg, tag, 'form input')
+    else await need(pg, tag, 'button[type="submit"]:not([disabled])')
+    if (def.submit) {
+      await pg.locator('#sign-in-matricule').fill(session.matricule)
+      await pg.locator('#sign-in-password').fill('not-a-real-password')
+      if (def.consent !== false) await pg.locator('input[name="consent"]').check()
+      if (def.offline) await ctx.setOffline(true)
+      await pg.locator('button[type="submit"]').click()
+    }
+    if (def.focus) {
+      await pg.keyboard.press('Shift')
+      await pg.locator(def.focus).focus()
+    }
+    if (def.wait) await need(pg, tag, def.wait)
+    await shot(pg, tag)
+  } finally {
+    await ctx.close()
+  }
+}
+
 async function captureNotesState(state, locale, scheme) {
   const tag = `${state}-notes-${locale}-${scheme}-390`
   const opts = {
+    'state-cached': {},
     'state-loading': { hangNotes: true },
     'state-empty': { emptyNotes: true },
     'state-error': { failNotes: true },
@@ -696,7 +809,12 @@ async function captureNotesState(state, locale, scheme) {
   const pg = await newPage(ctx, tag, opts)
   try {
     await open(pg, locale, 'notes')
-    if (state === 'state-loading') {
+    if (state === 'state-cached') {
+      // Grades on screen, then the connection drops: the saved copy with its date.
+      await need(pg, tag, 'main.notes[data-state="ready"] li[data-module]')
+      await ctx.setOffline(true)
+      await need(pg, tag, 'main.notes[data-state="cached"]')
+    } else if (state === 'state-loading') {
       await need(pg, tag, 'main.notes[data-state="loading"]')
       await pg.waitForTimeout(1500)
     } else {
@@ -712,10 +830,238 @@ async function captureNotesState(state, locale, scheme) {
 async function captureSituationClosed(locale, scheme) {
   const tag = `situation-closed-${locale}-${scheme}-390`
   const ctx = await context(scheme, 390)
-  const pg = await newPage(ctx, tag, {})
+  const pg = await newPage(ctx, tag, { onRecord: true })
   try {
     await open(pg, locale, 'situation-administrative')
     await need(pg, tag, 'main.situation-administrative[data-state="ready"] li > button[aria-expanded="false"]')
+    await shot(pg, tag)
+  } finally {
+    await ctx.close()
+  }
+}
+
+// Grade detail: the five states, a failing mark, then each thing the appeal sheet can show.
+const DETAIL_SHOTS = {
+  'state-boot': { boot: true, state: 'loading' },
+  'state-loading': { opts: { hangNotes: true }, state: 'loading' },
+  'state-empty': { module: 999, state: 'empty' },
+  'state-error': { opts: { failNotes: true }, state: 'error' },
+  'state-cached': { state: 'cached', offline: true },
+  'state-gated': { opts: { noEnrollments: true }, state: 'gated' },
+  'mark-fail': { module: 305 },
+  'mark-absent': { module: 'cc-9' },
+  'appeal-not-allowed': { module: 301 },
+  'appeal-closed': { module: 303 },
+  'focus-ring': { focus: true },
+  'appeal-confirm': { press: 1 },
+  'appeal-sent': { press: 2, appeal: 'sent' },
+  'appeal-unconfirmed': { opts: { failAppeal: true }, press: 2, appeal: 'unconfirmed' },
+}
+
+async function captureDetailState(name, locale, scheme, width) {
+  const tag = `${name}-notes-detail-${locale}-${scheme}-${width}`
+  const def = DETAIL_SHOTS[name]
+  const ctx = await context(scheme, width)
+  const pg = await newPage(ctx, tag, def.opts ?? {})
+  try {
+    // The prerendered frame: what paints before any script arrives.
+    if (def.boot) await pg.route('**/_astro/**', (route) => route.abort())
+    await open(pg, locale, 'notes-detail', `?module=${def.module ?? OPEN_APPEAL_MODULE}`)
+    if (def.offline) {
+      await need(pg, tag, 'main.grade-detail[data-state="ready"]')
+      await ctx.setOffline(true)
+    }
+    await need(pg, tag, `main.grade-detail[data-state="${def.state ?? 'ready'}"]`)
+    if (def.state === 'loading') await pg.waitForTimeout(1500)
+    if (def.focus) {
+      // Arrowing through the motives picks one by keyboard, so the ring and the live button show.
+      await pg.locator('input[name="appeal-motive"]').first().focus()
+      await pg.keyboard.press('ArrowDown')
+    }
+    if (def.press) {
+      await pg.locator('input[name="appeal-motive"]').last().check()
+      await pg.locator('button.grade-appeal-action').click()
+      await need(pg, tag, '[data-appeal-confirm]')
+      if (def.press === 2) await pg.locator('button.grade-appeal-action').click()
+    }
+    if (def.appeal) await need(pg, tag, `[data-appeal="${def.appeal}"]`)
+    await shot(pg, tag)
+  } finally {
+    await ctx.close()
+  }
+}
+
+/** The states a year-scoped record page shares, on the page whose ready frame holds `ready`. */
+const recordShots = (main, ready, focus, empty, failure, opts = {}) => ({
+  'state-boot': { boot: true },
+  'state-loading': { opts: { ...opts, reads: 'hang' }, wait: `${main} .screen-loading` },
+  'state-empty': { opts: { ...opts, ...empty }, wait: `${main}[data-state="empty"]` },
+  'state-error': { opts: { ...opts, ...failure }, wait: `${main}[data-state="error"]` },
+  'state-cached': { opts, wait: `${main}[data-state="ready"] ${ready}`, offline: true },
+  'focus-ring': { opts, wait: `${main}[data-state="ready"] ${ready}`, focus: `${main} ${focus}` },
+})
+
+// What each of these pages shows besides Ready.
+const TERMS = { cgu: true }
+const PAGE_SHOTS = {
+  cgu: {
+    'state-boot': { boot: true },
+    'state-loading': { opts: { hangStudent: true }, wait: 'main.cgu[data-state="loading"]' },
+    'state-error': { opts: { failStudent: true }, wait: 'main.cgu[data-state="error"]' },
+    'state-offline': { neverOnline: true, wait: 'main.cgu[data-state="offline"]' },
+    submitting: { opts: { ...TERMS, hangTerms: true }, wait: 'main.cgu form', press: 'main.cgu form button', then: 'main.cgu[data-state="submitting"]' },
+    unconfirmed: { opts: { ...TERMS, failTerms: true }, wait: 'main.cgu form', press: 'main.cgu form button', then: 'main.cgu[data-state="unconfirmed"]' },
+    'focus-ring': { opts: TERMS, wait: 'main.cgu form', focus: 'main.cgu form button' },
+    'gate-accueil': { opts: TERMS, slug: '', wait: 'main.home-layout form' },
+  },
+  quitus: {
+    ...recordShots('main.quitus', 'li[data-level]', '.quitus-print', { reads: 'empty' }, { reads: 'fail' }),
+    'state-gated': { opts: { noEnrollments: true }, wait: 'main.quitus[data-state="gated"]' },
+    cleared: { opts: { clearedAll: true }, wait: 'main.quitus[data-state="ready"] li[data-level]' },
+    print: { wait: 'main.quitus[data-state="ready"] li[data-level]', print: true, paper: true },
+  },
+  'situation-administrative': {
+    ...recordShots('main.situation-administrative', 'li > button', 'li > button', { reads: 'empty' }, { reads: 'fail' }, { onRecord: true }),
+    'state-gated': { opts: { noEnrollments: true }, wait: 'main.situation-administrative[data-state="gated"]' },
+  },
+  inscriptions: {
+    ...recordShots('main.enrollments', 'li[data-dia-id]', 'li button', { noEnrollments: true }, { failYear: true }),
+    'no-current-year': { opts: { yearCode: '2027/2028' }, wait: 'main.enrollments[data-state="ready"] li' },
+  },
+  transport: {
+    ...recordShots('main.transport', 'figure img[data-qr]', '.year-picker-trigger', { reads: 'empty' }, { reads: 'fail' }),
+    'state-gated': { opts: { noEnrollments: true }, wait: 'main.transport[data-state="gated"]' },
+    'not-activated': { opts: { unpaid: true }, wait: 'main.transport [data-gate="transport-not-activated"]' },
+    'no-request': { opts: { noRequest: true, noSetram: true }, wait: 'main.transport[data-state="ready"] .transport-standing' },
+  },
+  hebergement: {
+    ...recordShots('main.hebergement', 'li[data-record]', '.year-picker-trigger', { reads: 'empty' }, { reads: 'fail' }),
+    'state-gated': { opts: { noEnrollments: true }, wait: 'main.hebergement[data-state="gated"]' },
+    'two-records': { opts: { twoRecords: true }, wait: 'main.hebergement[data-state="ready"] li[data-record="1"]' },
+  },
+  cartes: {
+    'state-boot': { boot: true },
+    'state-loading': { opts: { hangEnrollments: true }, wait: 'main.cartes .screen-loading' },
+    'state-gated-no-enrollment': { opts: { noEnrollments: true }, wait: 'main.cartes[data-gate="no-enrollment"]' },
+    // With no connection the CGU gate answers first, on the Cartes frame.
+    'state-offline': { neverOnline: true, wait: 'main.cartes[data-state="offline"]' },
+    print: { wait: '[data-card="accommodation"] img[data-qr]', print: true },
+    'student-card': { wait: '.student-card img[data-qr]', element: '.student-card' },
+    'focus-ring': { opts: { noEnrollments: true }, wait: 'main.cartes[data-gate]', focus: '.cartes-gate a' },
+  },
+  profil: {
+    'state-boot': { boot: true },
+    'state-loading': { opts: { hangPhoto: true }, wait: 'main.profil .guide-skeleton-field' },
+    'state-empty': { opts: { noPhoto: true }, wait: 'main.profil[data-state="empty"]' },
+    'state-error': { opts: { failProfile: true }, wait: 'main.profil[data-state="error"]' },
+    'state-cached': { wait: 'main.profil[data-state="ready"]', offline: true },
+    'sign-out': { wait: 'main.profil[data-state="ready"]', press: 'main.profil button' },
+    'focus-ring': { wait: 'main.profil[data-state="ready"]', focus: '#profil-language' },
+  },
+}
+
+async function capturePageState(slug, name, locale, scheme, width) {
+  const tag = `${name}-${slug}-${locale}-${scheme}-${width}`
+  const def = PAGE_SHOTS[slug][name]
+  const ctx = await context(scheme, width)
+  const pg = await newPage(ctx, tag, { ...def.opts })
+  try {
+    if (def.boot) await pg.route('**/_astro/**', (route) => route.abort())
+    if (def.neverOnline) {
+      await pg.addInitScript(() => Object.defineProperty(navigator, 'onLine', { get: () => false }))
+    }
+    await open(pg, locale, def.slug ?? slug)
+    if (def.boot) await need(pg, tag, 'main .screen-skeleton')
+    else await need(pg, tag, def.wait)
+    if (name === 'state-loading') await pg.waitForTimeout(1500)
+    if (def.offline) {
+      await ctx.setOffline(true)
+      await need(pg, tag, 'main[data-state="cached"]')
+    }
+    if (def.press) {
+      await pg.locator(def.press).click()
+      await need(pg, tag, def.then ?? '[role="alertdialog"]')
+    }
+    if (def.focus) {
+      // A key press first, so the browser draws the ring as it does for a keyboard.
+      await pg.keyboard.press('Shift')
+      await pg.locator(def.focus).first().focus()
+    }
+    if (def.print) await pg.emulateMedia({ media: 'print', colorScheme: scheme })
+    if (def.paper) {
+      for (const fault of await pg.evaluate(paintedOnPaper)) problems.push(`paper ${tag}: ${fault}`)
+    }
+    if (def.element) {
+      const file = join(OUT, `${tag}.png`)
+      await pg.evaluate(() => document.fonts.ready)
+      await pg.waitForTimeout(600)
+      await pg.locator(def.element).screenshot({ path: file })
+      written.push(file)
+    } else await shot(pg, tag)
+  } finally {
+    await ctx.close()
+  }
+}
+
+// Relevé: the five states, a failed and a missing year, the simulator, the focus ring and paper.
+const RELEVE_SHOTS = {
+  'state-boot': { boot: true, state: 'loading' },
+  'state-loading': { opts: { hangReport: true }, state: 'loading' },
+  'state-empty': { opts: { emptyReport: true }, state: 'empty' },
+  'state-error': { opts: { failReport: true }, state: 'error' },
+  'state-cached': { state: 'cached', offline: true },
+  'state-gated': { opts: { noEnrollments: true }, state: 'gated' },
+  'year-failed': { opts: { failedYear: true } },
+  'year-missing': { opts: { noAnnual: true } },
+  simulator: { simulate: true },
+  'focus-ring': { focus: true },
+  print: { print: true },
+  'print-simulator': { print: true, simulate: true },
+}
+
+/** What paper must not carry: a painted ground, a light ink, the coastline or the tab bar. */
+const paintedOnPaper = () => {
+  const clear = ['rgba(0, 0, 0, 0)', 'rgb(255, 255, 255)']
+  const found = []
+  for (const node of document.querySelectorAll('html, body, body *')) {
+    if (!node.checkVisibility() || node.closest('.sr-only') !== null) continue
+    const style = getComputedStyle(node)
+    if (node.matches('.coast, .coast *, nav, nav *')) found.push(`${node.tagName}.${node.className} shows`)
+    if (!clear.includes(style.backgroundColor)) found.push(`${node.tagName} background ${style.backgroundColor}`)
+    const writes = [...node.childNodes].some((child) => child.nodeType === 3 && child.textContent.trim() !== '')
+    if (writes && style.color !== 'rgb(0, 0, 0)') found.push(`${node.tagName} ink ${style.color}`)
+  }
+  return [...new Set(found)].slice(0, 8)
+}
+
+async function captureReleveState(name, locale, scheme, width) {
+  const tag = `${name}-releve-${locale}-${scheme}-${width}`
+  const def = RELEVE_SHOTS[name]
+  const ctx = await context(scheme, width)
+  const pg = await newPage(ctx, tag, def.opts ?? {})
+  try {
+    // The prerendered frame: what paints before any script arrives.
+    if (def.boot) await pg.route('**/_astro/**', (route) => route.abort())
+    await open(pg, locale, 'releve')
+    if (def.offline) {
+      await need(pg, tag, 'main.releve[data-state="ready"] [data-period]')
+      await ctx.setOffline(true)
+    }
+    await need(pg, tag, `main.releve[data-state="${def.state ?? 'ready'}"]`)
+    if (def.state === 'loading') await pg.waitForTimeout(1500)
+    if (def.simulate) {
+      await pg.locator('button[data-action="simulate"]').click()
+      await need(pg, tag, '[data-simulator] input')
+      await pg.locator('[data-simulator] input').first().fill('4')
+    }
+    if (def.focus) {
+      await pg.locator('.releve-actions button').first().focus()
+      await pg.keyboard.press('Tab')
+    }
+    if (def.print) {
+      await pg.emulateMedia({ media: 'print', colorScheme: scheme })
+      for (const fault of await pg.evaluate(paintedOnPaper)) problems.push(`paper ${tag}: ${fault}`)
+    }
     await shot(pg, tag)
   } finally {
     await ctx.close()
@@ -732,8 +1078,37 @@ for (const locale of LOCALES) {
       }
     }
     if (wanted('notes-states')) {
-      for (const state of ['state-loading', 'state-empty', 'state-error', 'state-gated']) {
+      for (const state of ['state-loading', 'state-empty', 'state-error', 'state-cached', 'state-gated']) {
         tasks.push(() => captureNotesState(state, locale, scheme))
+      }
+    }
+    if (wanted('releve-states')) {
+      for (const width of WIDTHS) {
+        for (const name of Object.keys(RELEVE_SHOTS)) {
+          tasks.push(() => captureReleveState(name, locale, scheme, width))
+        }
+      }
+    }
+    if (wanted('notes-detail-states')) {
+      for (const width of WIDTHS) {
+        for (const name of Object.keys(DETAIL_SHOTS)) {
+          tasks.push(() => captureDetailState(name, locale, scheme, width))
+        }
+      }
+    }
+    if (wanted('connexion-states')) {
+      for (const width of WIDTHS) {
+        for (const name of Object.keys(CONNEXION_SHOTS)) {
+          tasks.push(() => captureConnexionState(name, locale, scheme, width))
+        }
+      }
+    }
+    for (const slug of Object.keys(PAGE_SHOTS)) {
+      if (!wanted(`${slug}-states`)) continue
+      for (const width of WIDTHS) {
+        for (const name of Object.keys(PAGE_SHOTS[slug])) {
+          tasks.push(() => capturePageState(slug, name, locale, scheme, width))
+        }
       }
     }
     if (wanted('situation-closed')) tasks.push(() => captureSituationClosed(locale, scheme))

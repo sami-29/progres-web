@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createQueryClient, createStudentKeys, createYearSelectionStore } from '@progres/hooks'
 import { messages } from '@progres/i18n'
+import { guideColours, guideRadii, guideSpacing } from '@progres/guide-map'
 import { describe, expect, it, vi } from 'vitest'
 import { createMobileYearSelection } from './cache/yearSelection'
 import { createMobileClient } from './client'
@@ -23,7 +24,11 @@ vi.mock('react', async () => {
   return mockReactHooks(await vi.importActual<typeof import('react')>('react'))
 })
 
-vi.mock('react-native', async () => (await import('./test/elementTree')).createNativeNameMock())
+const appearance = vi.hoisted(() => ({ mode: 'light' as 'light' | 'dark' }))
+vi.mock('react-native', async () => ({
+  ...(await import('./test/elementTree')).createNativeNameMock(),
+  useColorScheme: () => appearance.mode,
+}))
 
 vi.mock('react-native-safe-area-context', () => ({
   SafeAreaView: 'SafeAreaView',
@@ -59,15 +64,10 @@ const isPercentString = (value: unknown): value is string =>
 const baseCardProps = (photo: string | null): StudentCardProps => ({
   locale: 'fr',
   student,
-  program: current.program,
+  enrollment: current,
   photo,
+  logo: null,
   qr: null,
-  matricule: '2026 16 0481742',
-  initials: 'BA',
-  label: messages.fr.accueil.card.label,
-  qrLabel: messages.fr.accueil.card.qrAlt,
-  noPhoto: messages.fr.accueil.card.noPhoto,
-  noQr: messages.fr.accueil.card.noQr,
 })
 
 const JPEG_BYTES = new Uint8Array([
@@ -82,14 +82,14 @@ const encodeJwt = (expSeconds: number): string => {
   return `${header}.${payload}.sig`
 }
 
-describe('mobile static image assets and release bundle config', () => {
+describe('mobile static assets and release bundle config', () => {
   const sourceFiles = readdirSync(sourceRoot, { recursive: true })
     .map((entry) => String(entry))
     .filter((entry) => /\.(ts|tsx)$/.test(entry) && !entry.includes('.test.'))
 
-  it('resolves every static image import/require in apps/mobile/src to a valid image on disk', () => {
+  it('resolves every static image or font reference to a valid asset on disk', () => {
     const references: Array<{ readonly file: string; readonly specifier: string }> = []
-    const pattern = /(?:from\s+|require\s*\(\s*)['"]([^'"]+\.(?:png|jpe?g))['"]/g
+    const pattern = /(?:from\s+|require\s*\(\s*)['"]([^'"]+\.(?:png|jpe?g|ttf))['"]/g
 
     for (const file of sourceFiles) {
       const content = readFileSync(join(sourceRoot, file), 'utf8')
@@ -107,20 +107,55 @@ describe('mobile static image assets and release bundle config', () => {
       expect(bytes.length, target).toBeGreaterThan(0)
       if (target.endsWith('.png')) {
         expect([...bytes.subarray(0, 4)], target).toEqual([0x89, 0x50, 0x4e, 0x47])
+      } else if (target.endsWith('.ttf')) {
+        expect(bytes.readUInt32BE(0), target).toBe(0x00010000)
       } else {
         expect([...bytes.subarray(0, 3)], target).toEqual([0xff, 0xd8, 0xff])
       }
     }
   })
 
-  it('keeps PNG and JPEG assets enabled in Metro and Android release build config', () => {
+  it('bundles the two Guide Map fonts and their licences', () => {
+    for (const [family, licence] of [
+      ['BricolageGrotesque', 'OFL-bricolage-grotesque.txt'],
+      ['Alexandria', 'OFL-alexandria.txt'],
+    ] as const) {
+      for (const weight of [500, 600, 700, 800]) {
+        const font = readFileSync(join(mobileRoot, 'assets/fonts', `${family}-${weight}.ttf`))
+        expect(font.readUInt32BE(0)).toBe(0x00010000)
+        expect(font.includes(Buffer.from('SIL OPEN FONT LICENSE', 'utf16le').swap16())).toBe(true)
+      }
+      expect(readFileSync(join(mobileRoot, 'assets/fonts', licence), 'utf8')).toContain(
+        'SIL OPEN FONT LICENSE',
+      )
+    }
+  })
+
+  it('configures square Sticker assets for both standard and Android adaptive icons', () => {
+    const { expo } = require(join(mobileRoot, 'app.json')) as {
+      expo: {
+        icon: string
+        android: { adaptiveIcon: { foregroundImage: string; backgroundColor: string } }
+      }
+    }
+    expect(expo.icon).toBe('./assets/sticker-icon.png')
+    expect(expo.android.adaptiveIcon.foregroundImage).toBe('./assets/sticker-adaptive.png')
+    expect(expo.android.adaptiveIcon.backgroundColor).toMatch(/^#[\da-f]{6}$/i)
+    for (const path of [expo.icon, expo.android.adaptiveIcon.foregroundImage]) {
+      const png = readFileSync(join(mobileRoot, path))
+      expect(png.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1024, 1024])
+    }
+  })
+
+  it('keeps PNG, JPEG and TrueType assets enabled in Metro and Android release build config', () => {
     const metro = require(join(mobileRoot, 'metro.config.js')) as {
       readonly projectRoot?: string
       readonly watchFolders?: readonly string[]
       readonly resolver?: { readonly assetExts?: readonly string[] }
     }
     expect(metro.projectRoot).toBe(resolve(mobileRoot))
-    expect(metro.resolver?.assetExts).toEqual(expect.arrayContaining(['png', 'jpg', 'jpeg']))
+    expect(metro.resolver?.assetExts).toEqual(expect.arrayContaining(['png', 'jpg', 'jpeg', 'ttf']))
     expect(metro.watchFolders?.length ?? 0).toBeGreaterThan(0)
 
     const pluginSource = readFileSync(join(mobileRoot, 'plugins/withAndroidSize.js'), 'utf8')
@@ -130,13 +165,13 @@ describe('mobile static image assets and release bundle config', () => {
 })
 
 describe('StudentCard image layout on Android', () => {
-  it('overrides cardbg intrinsic 1012x638 size so the card background fills the card instead of clipping to its white corner', () => {
+  it('overrides the card ground intrinsic 1012x638 size so the card background fills the card instead of clipping to its white corner', () => {
     hookCursor.reset()
     hookCursor.beginRender()
     const tree = StudentCard(baseCardProps(VALID_JPEG_URI))
-    const images = collectElements(tree).filter((el) => el.type === 'Image')
+    const images = collectElements(tree, { renderComponents: true }).filter((el) => el.type === 'Image')
     const background = images.find(
-      (img) => typeof img.props?.source === 'string' && img.props.source.includes('cardbg.jpg'),
+      (img) => typeof img.props?.source === 'string' && img.props.source.includes('card-ground.jpg'),
     )
     expect(background).toBeDefined()
 
@@ -154,12 +189,12 @@ describe('StudentCard image layout on Android', () => {
     hookCursor.reset()
     hookCursor.beginRender()
     const initialTree = StudentCard(baseCardProps(VALID_JPEG_URI))
-    const initialCard = collectElements(initialTree).find(
-      (el) => el.props?.testID === 'student-card',
+    const initialCard = collectElements(initialTree, { renderComponents: true }).find(
+      (el) => el.props?.testID === 'print-card:student',
     )
     expect(initialCard).toBeDefined()
 
-    const initialImages = collectElements(initialTree).filter((el) => el.type === 'Image')
+    const initialImages = collectElements(initialTree, { renderComponents: true }).filter((el) => el.type === 'Image')
     const initialCrest = initialImages.find(
       (img) => typeof img.props?.source === 'string' && img.props.source.includes('logo-grey.png'),
     )
@@ -197,14 +232,14 @@ describe('StudentCard image layout on Android', () => {
 
     hookCursor.beginRender()
     const measuredTree = StudentCard(baseCardProps(VALID_JPEG_URI))
-    const measuredCard = collectElements(measuredTree).find(
-      (el) => el.props?.testID === 'student-card',
+    const measuredCard = collectElements(measuredTree, { renderComponents: true }).find(
+      (el) => el.props?.testID === 'print-card:student',
     )
     const measuredCardStyle = flattenStyle(measuredCard?.props?.style)
     expect(typeof measuredCardStyle.height).toBe('number')
     expect(measuredCardStyle.height as number).toBeGreaterThan(150)
 
-    const measuredImages = collectElements(measuredTree).filter((el) => el.type === 'Image')
+    const measuredImages = collectElements(measuredTree, { renderComponents: true }).filter((el) => el.type === 'Image')
     const measuredCrest = measuredImages.find(
       (img) => typeof img.props?.source === 'string' && img.props.source.includes('logo-grey.png'),
     )
@@ -226,8 +261,8 @@ describe('StudentCard image layout on Android', () => {
   })
 })
 
-describe('HomeScreen crest and end-to-end student photo delivery', () => {
-  it('renders the HomeScreen header crest without applying padding directly to Image and enables resize downsampling', () => {
+describe('HomeScreen Sticker and end-to-end student photo delivery', () => {
+  it.each(['light', 'dark'] as const)('renders the Sticker and Guide Map colours in %s', (mode) => {
     const queryClient = createQueryClient()
     const store = memoryStore()
     const language = createLanguageSwitch({ preference: createLocalePreference(store) })
@@ -255,15 +290,22 @@ describe('HomeScreen crest and end-to-end student photo delivery', () => {
     hookCursor.contexts.set(NavigationContext, { open: () => undefined })
 
     hookCursor.beginRender()
-    const tree = HomeScreen()
-    const images = collectElements(tree).filter((el) => el.type === 'Image')
-    const headerCrest = images.find(
-      (img) => typeof img.props?.source === 'string' && img.props.source.includes('logo.png'),
+    appearance.mode = mode
+    const elements = collectElements(HomeScreen())
+    appearance.mode = 'light'
+    const images = elements.filter((el) => el.type === 'Image')
+    const asset = mode === 'dark' ? 'sticker-dark.png' : 'sticker.png'
+    const sticker = images.find(
+      (img) => typeof img.props?.source === 'string' && img.props.source.endsWith(asset),
     )
-    expect(headerCrest).toBeDefined()
-    const style = flattenStyle(headerCrest?.props?.style)
-    expect(style.padding).toBeUndefined()
-    expect(headerCrest?.props?.resizeMethod).toBe('resize')
+    expect(sticker).toBeDefined()
+    expect(flattenStyle(sticker?.props?.style)).toMatchObject({ width: 45, height: 45 })
+    expect(flattenStyle(elements[0]?.props?.style).backgroundColor).toBe(guideColours[mode].ground)
+    expect(elements.map((el) => flattenStyle(el.props?.style))).toContainEqual(expect.objectContaining({
+      backgroundColor: guideColours[mode].land,
+      borderBottomLeftRadius: guideRadii.sheetPhone,
+      paddingHorizontal: guideSpacing.lg,
+    }))
   })
 
   it('delivers a valid single-encoded JPEG data URL from MESRS base64 responses to Accueil, Cartes, and ProfileScreen', async () => {
@@ -368,7 +410,6 @@ describe('HomeScreen crest and end-to-end student photo delivery', () => {
       locale: 'fr',
       store: selectionStore,
       session: 'live',
-      matricule: '2026 16 0481742',
     })
     expect(cartes.kind).toBe('ready')
     if (cartes.kind === 'ready') {

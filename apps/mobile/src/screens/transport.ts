@@ -1,6 +1,5 @@
-import type { SetramCard, TransportRequest } from '@progres/client'
-import { messages, type Locale } from '@progres/i18n'
-import type { FreshnessTier } from '@progres/hooks'
+import { formatWilaya, messages, readableDate, type Locale } from '@progres/i18n'
+import { hasSetramCard, type FreshnessTier, type TransportFacts } from '@progres/hooks'
 import { SCREEN_STATES, type FrameGate, type ScreenKind } from './academic'
 
 /** Transport is read-only: the contract's set and both of its gates. */
@@ -9,22 +8,15 @@ export const TRANSPORT_STATES: readonly ScreenKind[] = SCREEN_STATES
 /** The card and the request are Slow: they change by administrative action (ADR 0004). */
 export const TRANSPORT_TIER: FreshnessTier = 'slow'
 
-export interface TransportData {
-  readonly request: TransportRequest | null
-  readonly card: SetramCard | null
-  readonly wilaya: string | null
-}
+/** The one entry both apps store under `keys.transportFacts`. */
+export type TransportData = TransportFacts
 
 /** All three answers absent is the one Empty; any one of them is content. */
 export const transportIsEmpty = (data: TransportData): boolean =>
   data.request === null && data.card === null && data.wilaya === null
 
-/** A card with neither figure is no card: nothing is invented from an empty object. */
-export const hasSetramCard = (card: SetramCard | null): card is SetramCard =>
-  card !== null && (card.qrCode !== null || card.expiresAt !== null)
-
 /**
- * `transportPayed` gates the whole feature for this enrolment, with the reason and no action
+ * `transportPayed` gates the whole feature for this enrollment, with the reason and no action
  * (inventory, "Gates"). An unanswered flag is not a refusal, so it does not gate.
  */
 export const transportGate = (data: TransportData): FrameGate | null =>
@@ -65,6 +57,9 @@ export interface TransportView {
  */
 export function transportView(locale: Locale, data: TransportData): TransportView {
   const copy = messages[locale].transport
+  /** A date a student reads is written out, as the web writes it, never MESRS's wire form. */
+  const date = (value: string | null): string =>
+    value === null ? copy.notProvided : readableDate(value, locale)
 
   const status = (paid: boolean | null): string => {
     if (paid === true) return copy.activated
@@ -85,15 +80,16 @@ export function transportView(locale: Locale, data: TransportData): TransportVie
     noWilaya: copy.noWilaya,
     notProvided: copy.notProvided,
     card: hasSetramCard(data.card)
-      ? { qr: data.card.qrCode, expiresAt: data.card.expiresAt ?? copy.notProvided }
+      ? { qr: data.card.qrCode, expiresAt: date(data.card.expiresAt) }
       : null,
     request:
       data.request === null
         ? null
         : {
             status: status(data.request.paid),
-            requestedAt: data.request.requestedAt ?? copy.notProvided,
+            requestedAt: date(data.request.requestedAt),
           },
-    wilaya: data.wilaya,
+    // MESRS sends the wilaya's code; the screen names it.
+    wilaya: data.wilaya === null ? null : formatWilaya(data.wilaya, locale, copy.unknownWilaya),
   }
 }

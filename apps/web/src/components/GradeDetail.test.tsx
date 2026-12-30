@@ -47,7 +47,7 @@ const identity: SessionIdentity = {
 
 const enrollment = (id: number, yearCode: string, level = 7): Enrollment => ({
   id: asEnrollmentId(id),
-  uuid: asEnrollmentUuid(`enrolment-${id}`),
+  uuid: asEnrollmentUuid(`enrollment-${id}`),
   yearCode,
   level: { fr: 'Licence 2', ar: 'ليسانس 2' },
   offer: { id: null, levelId: asLevelId(level) },
@@ -122,12 +122,12 @@ const examGrades = [examGrade(9, 'Algorithmique', first, 14), examGrade(10, 'Bas
 
 const ccGrades = [ccGrade('Algorithmique', first, 12), ccGrade('Bases de données', second, 15)]
 
-const gradesByEnrolment: Record<number, readonly ExamGrade[]> = {
+const gradesByEnrollment: Record<number, readonly ExamGrade[]> = {
   12: examGrades,
   11: [examGrade(20, 'Module 2025', first, 5)],
 }
 
-const ccByEnrolment: Record<number, readonly CcGrade[]> = {
+const ccByEnrollment: Record<number, readonly CcGrade[]> = {
   12: ccGrades,
   11: [],
 }
@@ -139,8 +139,8 @@ const fakeClient = (overrides: Partial<GradeDetailClient> = {}): GradeDetailClie
     async (): Promise<AcademicYear | null> => ({ id: asAcademicYearId(4), code: CURRENT }),
   ),
   getPeriods: vi.fn(async () => [first, second]),
-  getExamGrades: vi.fn(async (diaId: number) => [...(gradesByEnrolment[diaId] ?? [])]),
-  getCcGrades: vi.fn(async (diaId: number) => [...(ccByEnrolment[diaId] ?? [])]),
+  getExamGrades: vi.fn(async (diaId: number) => [...(gradesByEnrollment[diaId] ?? [])]),
+  getCcGrades: vi.fn(async (diaId: number) => [...(ccByEnrollment[diaId] ?? [])]),
   appealExamGrade: vi.fn(async () => undefined),
   appealAssessmentGrade: vi.fn(async () => undefined),
   ...overrides,
@@ -217,6 +217,17 @@ describe('the grade detail', () => {
     expect(text('[data-coefficient]')).toBe('3')
     expect(main().querySelector('[data-exam-score]')?.getAttribute('dir')).toBe('ltr')
     expect(main().querySelector('[data-cc-score]')?.getAttribute('dir')).toBe('ltr')
+  })
+
+  it('sets the module and its marks on the field, with pass or fail in words for everyone', async () => {
+    renderDetail({ moduleId: '10' })
+    await reached('ready')
+
+    const fiche = main().querySelector<HTMLElement>('.grade-fiche.guide-field-content')
+    if (fiche === null) throw new Error('no fiche on the field')
+    expect(within(fiche).getByRole('heading', { name: 'Bases de données' })).toBeTruthy()
+    expect(text('[data-exam-score] .grade-word')?.trim()).toBe(copy.grades.fail)
+    expect(text('[data-cc-score] .grade-word')?.trim()).toBe(copy.grades.pass)
   })
 
   it('writes each grade and the coefficient in the number format of the screen, with pass or fail', async () => {
@@ -419,6 +430,9 @@ describe('the grade detail', () => {
     await waitFor(() => expect(pending).toHaveBeenCalled())
     expect(state()).toBe('loading')
     expect(container.querySelectorAll('[data-placeholder]').length).toBeGreaterThan(0)
+    // The year and the way back, the field, then the appeal sheet: the finished page's shape.
+    expect(container.querySelectorAll('.grade-toolbar .screen-skeleton-bar')).toHaveLength(2)
+    expect(container.querySelector('.guide-skeleton-field + .screen-loading')).not.toBeNull()
     expect(screen.queryByText(copy.state.loading)).toBeNull()
   })
 
@@ -443,6 +457,7 @@ describe('the grade detail', () => {
     renderDetail({ isOnline: () => false })
     await reached('cached')
 
+    expect(screen.getByRole('status').classList.contains('guide-cached')).toBe(true)
     expect(screen.getByRole('status').textContent).toContain(
       interpolate(copy.banner.offline, {
         date: formatDate('fr', NOW),
@@ -471,8 +486,8 @@ describe('the grade detail', () => {
 
     await reached('gated')
     expect(screen.getByRole('button', { name: copy.yearSelector.label }).textContent).toContain(PREVIOUS)
-    expect(main().textContent).not.toContain(copy.gates.historicalYearShort)
-    expect(screen.queryByRole('button', { name: copy.gates.historicalYearAction })).toBeNull()
+    expect(main().textContent).not.toContain('Lecture seule')
+    expect(screen.queryByRole('button', { name: 'Revenir à l’année en cours' })).toBeNull()
     expect(screen.getByRole('heading', { name: 'Module 2025' })).toBeTruthy()
     expect(text('[data-exam-score]')).toContain('5')
     expect(client.getExamGrades).toHaveBeenCalledWith(11, [first, second])

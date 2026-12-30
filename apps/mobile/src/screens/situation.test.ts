@@ -9,6 +9,7 @@ import {
   situationSpec,
   situationText,
   segmentView,
+  situationView,
   type SituationClient,
 } from './situation'
 import { UUID, current } from './fixtures'
@@ -82,61 +83,67 @@ describe('mobile Situation administrative', () => {
 
   it('names the four segments in the inventory order', () => {
     expect(SITUATION_SEGMENTS).toEqual(['attendance', 'exclusions', 'leave', 'debts'])
-
     expect(situationText('fr').segments).toEqual({
-      attendance: { label: 'Assiduité', empty: 'Aucune absence enregistrée.' },
-      exclusions: { label: 'Exclusions', empty: 'Aucune exclusion enregistrée.' },
-      leave: { label: 'Congé académique', empty: 'Aucun congé académique enregistré.' },
-      debts: { label: 'Dettes', empty: 'Aucune dette enregistrée.' },
+      attendance: 'Assiduité',
+      exclusions: 'Exclusions',
+      leave: 'Congé académique',
+      debts: 'Dettes',
     })
   })
 
-  it('reads nothing until a segment is opened', () => {
+  it('reads all four segments once on entry, and never again on opening one', async () => {
     const { instance, calls } = controller()
 
-    expect(SITUATION_SEGMENTS.map((segment) => instance.state(segment).status)).toEqual([
-      'idle',
-      'idle',
-      'idle',
-      'idle',
-    ])
-    expect(calls).toEqual({ absences: 0, exclusions: 0, leave: 0, debts: 0 })
-  })
-
-  it('reads only the segment the student opens', async () => {
-    const { instance, calls } = controller()
-
+    instance.start()
+    instance.start()
+    await instance.settled()
+    instance.toggle('exclusions')
+    instance.toggle('exclusions')
     instance.toggle('debts')
     await instance.settled()
 
-    expect(calls).toEqual({ absences: 0, exclusions: 0, leave: 0, debts: 1 })
+    expect(calls).toEqual({ absences: 1, exclusions: 1, leave: 1, debts: 1 })
     expect(instance.open()).toBe('debts')
-    expect(instance.state('debts')).toEqual({ status: 'ready', result: 'unavailable' })
   })
 
-  it('does not read again when a segment is closed and opened a second time', async () => {
-    const { instance, calls } = controller()
+  it('says once that nothing is on record when all four are empty, and lists no section', async () => {
+    const { instance } = controller({
+      listExclusions: async () => null,
+      listDebts: async () => null,
+    })
 
-    instance.toggle('attendance')
+    instance.start()
     await instance.settled()
-    instance.toggle('attendance')
-    instance.toggle('attendance')
-    await instance.settled()
+    const view = situationView('fr', SITUATION_SEGMENTS.map((segment) => instance.state(segment)))
 
-    expect(calls.absences).toBe(1)
-    expect(instance.state('attendance')).toEqual({ status: 'ready', result: 'empty' })
+    expect(view.standing).toBe(messages.fr.situation.empty)
+    expect(view.sections).toEqual([])
   })
 
-  it('words an answer MESRS never let us capture as an unavailable detail, not a row', async () => {
+  it('lists only the sections with entries, each opening on its detail', async () => {
     const { instance } = controller()
 
-    instance.toggle('exclusions')
+    instance.start()
     await instance.settled()
+    const view = situationView('fr', SITUATION_SEGMENTS.map((segment) => instance.state(segment)))
 
-    expect(instance.state('exclusions')).toEqual({ status: 'ready', result: 'unavailable' })
+    expect(view.standing).toBe(messages.fr.situation.onRecord)
+    expect(view.sections).toEqual(['exclusions', 'debts'])
     expect(segmentView('fr', 'exclusions', instance.state('exclusions')).message).toBe(
       messages.fr.situation.unknown,
     )
+  })
+
+  it('names no standing while a segment is still being read', () => {
+    const view = situationView('fr', [
+      { status: 'ready', result: 'empty' },
+      { status: 'loading' },
+      { status: 'ready', result: 'empty' },
+      { status: 'ready', result: 'empty' },
+    ])
+
+    expect(view.standing).toBeNull()
+    expect(view.sections).toEqual([])
   })
 
   it('names a plain cause and reads again when the student asks', async () => {
@@ -145,9 +152,13 @@ describe('mobile Situation administrative', () => {
     })
     const { instance } = controller({ getAcademicLeave: read })
 
-    instance.toggle('leave')
+    instance.start()
     await instance.settled()
     expect(instance.state('leave')).toEqual({ status: 'error' })
+    // A failed read is listed, so its retry can be reached.
+    expect(situationView('fr', SITUATION_SEGMENTS.map((segment) => instance.state(segment))).sections).toContain(
+      'leave',
+    )
     expect(segmentView('fr', 'leave', instance.state('leave'))).toEqual({
       label: 'Congé académique',
       message: messages.fr.state.error,
@@ -166,10 +177,7 @@ describe('mobile Situation administrative', () => {
       { cache: (segment) => (segment === 'exclusions' ? rows : undefined) },
     )
 
-    instance.toggle('exclusions')
-    await instance.settled()
-    instance.toggle('exclusions')
-    instance.toggle('attendance')
+    instance.start()
     await instance.settled()
 
     expect(read).not.toHaveBeenCalled()
@@ -182,7 +190,7 @@ describe('mobile Situation administrative', () => {
     const listener = vi.fn()
     const stop = instance.subscribe(listener)
 
-    instance.toggle('attendance')
+    instance.start()
     await instance.settled()
     expect(listener.mock.calls.length).toBeGreaterThan(0)
 

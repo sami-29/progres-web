@@ -1,7 +1,9 @@
 import { DEFAULT_LOCALE, messages, type Locale } from '@progres/i18n'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { Pressable, View } from 'react-native'
+import { Text } from './Text'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { savedCopyBannerText } from '../cache/savedCopy'
+import { radius, space, themedStyles, type } from '../theme'
 
 export interface SavedCopyBannerProps {
   /** The cache's last successful write, shown as the banner date. */
@@ -19,6 +21,7 @@ export function SavedCopyBanner({
   onSignIn,
   locale = DEFAULT_LOCALE,
 }: SavedCopyBannerProps) {
+  const styles = useStyles()
   return (
     <SafeAreaView edges={['top']} style={styles.safe}>
       <View style={styles.banner}>
@@ -33,34 +36,32 @@ export function SavedCopyBanner({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles((colours) => ({
   safe: {
-    backgroundColor: '#0e6b3d',
+    backgroundColor: colours.bar,
   },
   banner: {
     alignItems: 'center',
     flexDirection: 'row',
-    gap: 12,
+    gap: space.sm,
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
   },
   message: {
-    color: '#ffffff',
+    ...type.label,
+    color: colours['on-bar'],
     flexShrink: 1,
-    fontSize: 14,
-    lineHeight: 20,
   },
   action: {
-    backgroundColor: '#ffffff',
-    borderRadius: 8,
+    backgroundColor: colours.surface,
+    borderRadius: radius.control,
     minHeight: 36,
     justifyContent: 'center',
-    paddingHorizontal: 12,
+    paddingHorizontal: space.sm,
   },
   actionLabel: {
-    color: '#0e6b3d',
-    fontSize: 14,
-    fontWeight: '600',
+    ...type.control,
+    color: colours.ink,
   },
-})
+}))

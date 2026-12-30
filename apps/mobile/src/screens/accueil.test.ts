@@ -9,6 +9,7 @@ import {
   academicYear,
   announcement,
   current,
+  identity,
   memoryStore,
   previous,
   student,
@@ -20,6 +21,7 @@ import {
   type AccueilClient,
   type AccueilDeps,
 } from './accueil'
+import { examEntry, periodReport, session } from './fixtures'
 
 const keys = createStudentKeys(UUID)
 
@@ -30,6 +32,7 @@ const accueilClient = (overrides: Partial<AccueilClient> = {}) => {
     calls.push(name)
   }
   const client: AccueilClient = {
+    session: () => identity(UUID),
     getStudent: async () => {
       count('getStudent')
       return student
@@ -50,6 +53,9 @@ const accueilClient = (overrides: Partial<AccueilClient> = {}) => {
       count('listAnnouncements')
       return [announcement]
     },
+    getTimetable: async () => [],
+    getExamSchedule: async () => [],
+    listPeriodReports: async () => [],
     ...overrides,
   }
   return { client, calls }
@@ -108,7 +114,6 @@ describe('Accueil ready', () => {
 
     expect(model.state).toBe('ready')
     expect(model.name).toBe('BEN ALI AMINA')
-    expect(model.initials).toBe('BA')
     expect(model.photo).toBe(PHOTO)
     expect(model.greeting).toBe(messages.fr.accueil.greeting)
     expect(model.enrollment?.id).toBe(current.id)
@@ -116,8 +121,8 @@ describe('Accueil ready', () => {
     expect(model.yearOptions.map((option) => option.diaId)).toEqual([current.id, previous.id])
     expect(model.selected?.diaId).toBe(current.id)
     expect(model.shortcuts.map((shortcut) => shortcut.label)).toEqual([
-      messages.fr.accueil.items.timetable,
-      messages.fr.accueil.items.notes,
+      messages.fr.timetable.title,
+      messages.fr.notes.title,
       messages.fr.destinations.cards,
     ])
     expect(model.groups.map((group) => group.title)).toEqual([
@@ -177,28 +182,28 @@ describe('Accueil ready', () => {
     expect(model.announcements.retry).toBe(messages.fr.accueil.announcements.retry)
   })
 
-  it('says there are no announcements without calling it an error', async () => {
+  it('has nothing to say when there are no announcements, and does not call it an error', async () => {
     const fake = accueilClient({ listAnnouncements: async () => [] })
 
     const model = await loadAccueil(deps({ client: fake.client }))
 
     expect(model.state).toBe('ready')
     expect(model.announcements.kind).toBe('empty')
-    expect(model.announcements.message).toBe(messages.fr.accueil.announcements.empty)
+    expect(model.announcements.message).toBeNull()
     expect(model.announcements.retry).toBeNull()
   })
 
-  it('shows the no-enrolment gate with its one action', async () => {
+  it('shows the no-enrollment gate with its one action', async () => {
     const fake = accueilClient({ getEnrollments: async () => [] })
 
     const model = await loadAccueil(deps({ client: fake.client }))
 
     expect(model.state).toBe('gated')
-    expect(model.gate?.reason).toBe('no-enrolment')
+    expect(model.gate?.reason).toBe('no-enrollment')
     expect(model.gate?.message).toBe(
-      interpolate(messages.fr.gates.noEnrolment, { year: CURRENT }),
+      interpolate(messages.fr.gates.noEnrollment, { year: CURRENT }),
     )
-    expect(model.gate?.action).toBe(messages.fr.gates.noEnrolmentAction)
+    expect(model.gate?.action).toBe(messages.fr.gates.noEnrollmentAction)
     expect(model.gate?.route).toBe('enrollments')
   })
 
@@ -230,6 +235,23 @@ describe('Accueil ready', () => {
 
     expect(model.state).toBe('cached')
     expect(model.name).toBe('BEN ALI AMINA')
+  })
+
+  it('keeps the held semester average when its refetch fails, like the classes and exams', async () => {
+    const queryClient = createQueryClient()
+    const first = accueilClient({ listPeriodReports: async () => [periodReport({ average: 14 })] })
+    const before = await createAccueil(deps({ client: first.client, queryClient })).load()
+    expect(before.schedule?.average?.average).toBe(14)
+
+    await queryClient.invalidateQueries()
+    const broken = accueilClient({
+      listPeriodReports: async () => {
+        throw new Error('network down')
+      },
+    })
+    const model = await createAccueil(deps({ client: broken.client, queryClient })).load()
+
+    expect(model.schedule?.average?.average).toBe(14)
   })
 
   it('names the plain cause and offers Réessayer when nothing is cached', async () => {
@@ -328,9 +350,22 @@ describe('Accueil in the Saved copy', () => {
   it('renders the cached screen with zero client calls', async () => {
     const calls: string[] = []
     const forbidden: AccueilClient = {
+      session: () => null,
       getStudent: async () => {
         calls.push('getStudent')
         throw new Error('a Saved copy makes no request')
+      },
+      getTimetable: async () => {
+        calls.push('getTimetable')
+        return []
+      },
+      getExamSchedule: async () => {
+        calls.push('getExamSchedule')
+        return []
+      },
+      listPeriodReports: async () => {
+        calls.push('listPeriodReports')
+        return []
       },
       getStudentPhoto: async () => {
         calls.push('getStudentPhoto')
@@ -350,9 +385,14 @@ describe('Accueil in the Saved copy', () => {
       },
     }
 
-    const model = await loadAccueil(
-      deps({ client: forbidden, queryClient: savedCache(), session: 'saved' }),
-    )
+    const queryClient = savedCache()
+    const scope = { diaId: current.id, yearCode: current.yearCode }
+    queryClient.setQueryData(keys.timetable(current.id), [
+      session(1, 0, '08:30', '10:00', 'Algorithmique', 'B12'),
+    ])
+    queryClient.setQueryData(keys.examSchedule(scope), [examEntry('2026-12-14', '09:30', 'Réseaux')])
+    queryClient.setQueryData(keys.bilan(scope), [periodReport({ average: 14 })])
+    const model = await createAccueil(deps({ client: forbidden, queryClient, session: 'saved' })).load()
 
     expect(calls).toEqual([])
     expect(model.state).toBe('saved-copy')
@@ -361,5 +401,8 @@ describe('Accueil in the Saved copy', () => {
     expect(model.enrollment?.id).toBe(current.id)
     expect(model.announcements.kind).toBe('ready')
     expect(model.groups).toHaveLength(3)
+    expect(model.schedule?.classes[0]?.room).toBe('B12')
+    expect(model.schedule?.exams[0]?.module.fr).toBe('Réseaux')
+    expect(model.schedule?.average?.average).toBe(14)
   })
 })

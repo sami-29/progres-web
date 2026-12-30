@@ -1,22 +1,32 @@
-import { messages } from '@progres/i18n'
+import { isHistoricalYear } from '@progres/hooks'
+import { campusClock, sessionStatuses, sessionsOfDay } from '@progres/hooks/schedule'
+import { formatDayHeading, messages, pickLocalized } from '@progres/i18n'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
-import crest from '../../assets/logo.png'
+import { Image, Pressable, ScrollView, View } from 'react-native'
+import { StateError } from '../components/ScreenStates'
+import { Text } from '../components/Text'
+import sticker from '../../assets/sticker.png'
+import darkSticker from '../../assets/sticker-dark.png'
 import { useAppServices, useMobileNavigation, useYearSelection } from '../appContext'
+import { GuideCoast, StatusLand, useGuideFrameStyles } from '../components/GuideFrame'
 import { SkeletonBlock, Gate, Notice } from '../components/notices'
-import { StudentCard } from '../components/StudentCard'
-import { YearSelector } from '../components/YearSelector'
+import { YearPicker } from '../components/YearPicker'
 import { isBuiltRoute } from '../navigation'
 import { createAccueil, initialAccueil, type AccueilModel } from '../screens/accueil'
-import { colours, radius, space, type } from '../theme'
+import { guideFieldCorners, radius, space, themedStyles, type, useGuideMode } from '../theme'
+import { examLead } from './examScheduleModel'
+import { ClassSpotlight, ExamSpotlight, SemesterAverage, SessionRows } from './ScheduleBlocks'
+import { timetableRow } from './timetableModel'
+import { useScheduleTick } from './useScheduleTick'
 
 /**
- * Accueil, candidate A on the phone: the green header with the year and the shortcuts, the
- * student card, the announcement banner above the services, and the three named groups. Each
- * read is its own query, so a failed banner leaves the card and the grid working.
+ * The Guide Map starts with the class that matters, followed by the next exam and latest
+ * semester average, then the announcements and the service directory. The student card lives on Cartes.
  */
 export function HomeScreen() {
+  const styles = useStyles()
+  const guide = useGuideFrameStyles()
+  const mode = useGuideMode()
   const app = useAppServices()
   const yearSelection = useYearSelection()
   const navigation = useMobileNavigation()
@@ -67,33 +77,46 @@ export function HomeScreen() {
     [navigation],
   )
 
-  const enrolmentValue = [model.enrollmentLevel, model.enrollmentField]
+  const enrollmentValue = [model.enrollmentLevel, model.enrollmentField]
     .filter((part): part is string => part !== null && part !== '')
     .join(' · ')
 
+  const now = Date.now()
+  const classes = model.schedule?.classes ?? []
+  const nextExam = examLead(model.schedule?.exams ?? [], locale, now)
+  // The countdown ticks inside ExamSpotlight; the rest of Home only moves on by the minute.
+  useScheduleTick(nextExam !== null || classes.length > 0 ? 60_000 : null)
+  const [, setStarted] = useState(0)
+
+  const today = sessionsOfDay(classes, campusClock(now).day)
+  const historical = isHistoricalYear(model.selected?.yearCode ?? null, model.currentYearCode)
+  const statuses = sessionStatuses(historical ? [] : classes, now)
+  const rows = today.map((entry, index) =>
+    timetableRow(entry, locale, `${entry.id ?? ''}-${index}`, statuses.get(entry)),
+  )
+  const lead = rows.find((row) => row.status === 'now') ?? rows.find((row) => row.status === 'next')
+  const average = model.schedule?.average ?? null
+
   return (
-    <SafeAreaView edges={['top']} style={styles.safe}>
+    <View style={[styles.safe, { direction: model.dir }]}>
+      <StatusLand />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
-          <View style={styles.headerCrest}>
-            <Image
-              source={crest}
-              style={styles.headerCrestImage}
-              resizeMode="contain"
-              resizeMethod="resize"
-            />
-          </View>
+          <Image
+            accessibilityLabel="Progres"
+            source={mode === 'dark' ? darkSticker : sticker}
+            style={styles.sticker}
+            resizeMode="contain"
+          />
           <View style={styles.headerYear}>
             {model.yearOptions.length > 0 ? (
-              <YearSelector
+              <YearPicker
                 locale={locale}
                 options={model.yearOptions}
-                selected={model.selected}
+                selectedDiaId={model.selected?.diaId ?? null}
                 currentYearCode={model.currentYearCode}
-                mode="chooser"
-                tone="header"
                 onSelect={(choice) => void controller.selectYear(choice.diaId)}
-                onChooseEnrolment={() => navigation.open('enrollments')}
+                onChooseEnrollment={() => navigation.open('enrollments')}
               />
             ) : model.state === 'loading' ? (
               <SkeletonBlock height={32} width={160} />
@@ -116,38 +139,25 @@ export function HomeScreen() {
                   accessibilityState={{ disabled: !built }}
                   disabled={!built}
                   onPress={() => open(shortcut.route)}
-                  style={[styles.shortcut, built ? null : styles.shortcutDisabled]}
+                  style={[
+                    styles.shortcut,
+                    built ? null : styles.shortcutDisabled,
+                  ]}
                 >
                   <Text style={styles.shortcutLabel}>{shortcut.label}</Text>
                 </Pressable>
               )
             })}
           </View>
+          {lead === undefined ? null : <ClassSpotlight locale={locale} row={lead} now={now} />}
         </View>
+        <GuideCoast locale={locale} />
 
         <View style={styles.body}>
-          <StudentCard
-            locale={locale}
-            student={model.student}
-            program={model.enrollment?.program ?? null}
-            photo={model.photo}
-            qr={model.cardQr}
-            matricule={app.client.session()?.matricule ?? null}
-            initials={model.initials}
-            label={copy.accueil.card.label}
-            qrLabel={copy.accueil.card.qrAlt}
-            noPhoto={copy.accueil.card.noPhoto}
-            noQr={copy.accueil.card.noQr}
-            foil
-          />
-
-          {model.enrollment === null ? null : (
-            <View style={styles.enrolment}>
-              <Text style={styles.enrolmentLabel}>{model.enrollmentLabel}</Text>
-              <Text style={styles.enrolmentValue}>{enrolmentValue}</Text>
-            </View>
+          {model.banner === null ? null : <Notice message={model.banner} />}
+          {model.error === null ? null : (
+            <StateError locale={locale} message={model.error} onRetry={() => void controller.load()} />
           )}
-
           {model.gate === null ? null : (
             <Gate
               message={model.gate.message}
@@ -155,36 +165,59 @@ export function HomeScreen() {
               onAction={() => navigation.open('enrollments')}
             />
           )}
-
-          <View style={styles.announcements}>
-            <Text style={styles.announcementsTitle}>{copy.accueil.announcements.title}</Text>
-            {model.announcements.kind === 'loading' ? <SkeletonBlock height={40} /> : null}
-            {model.announcements.kind === 'ready'
-              ? model.announcements.items.map((entry, index) => (
-                  <Text key={entry.id ?? index} style={styles.announcement}>
-                    <Text style={styles.announcementTitle}>{entry.title}</Text>
-                    {entry.description === null ? '' : ` ${entry.description}`}
-                  </Text>
-                ))
-              : null}
-            {model.announcements.kind === 'empty' || model.announcements.kind === 'error' ? (
-              <Notice
-                message={model.announcements.message ?? ''}
-                action={model.announcements.retry}
-                onAction={() => void controller.load()}
-                tone={model.announcements.kind === 'error' ? 'error' : 'empty'}
-              />
-            ) : null}
-          </View>
-
-          {model.error === null ? null : (
-            <Notice
-              message={model.error}
-              action={model.retry}
-              onAction={() => void controller.load()}
-              tone="error"
+          {model.enrollment !== null && model.schedule === null ? <SkeletonBlock height={132} /> : null}
+          {nextExam === null ? null : <ExamSpotlight
+              locale={locale}
+              lead={nextExam}
+              clock={Date.now}
+              onStarted={() => setStarted((count) => count + 1)}
+            />}
+          {average === null ? null : (
+            <SemesterAverage
+              locale={locale}
+              average={average.average}
+              period={pickLocalized(average.period, locale)}
+              openNotes={() => open('notes')}
             />
           )}
+          {rows.length === 0 ? null : (
+            <View style={[guide.sheet, guide.section]}>
+              <View style={styles.sheetHeading}>
+                <Text style={guide.sectionTitle}>{copy.accueil.schedule.today}</Text>
+                <Text style={guide.muted}>{formatDayHeading(locale, now, { now, timeZone: 'Africa/Algiers' })}</Text>
+              </View>
+              <SessionRows locale={locale} rows={rows} />
+            </View>
+          )}
+
+          {model.enrollment === null ? null : (
+            <View style={styles.enrollment}>
+              <Text style={styles.enrollmentLabel}>{model.enrollmentLabel}</Text>
+              <Text style={styles.enrollmentValue}>{enrollmentValue}</Text>
+            </View>
+          )}
+
+          {/* No announcement is no block, heading included; a failed read says so once. */}
+          {model.announcements.kind === 'error' || model.announcements.items.length > 0 ? (
+            <View style={styles.announcements} testID="home:announcements">
+              <Text accessibilityRole="header" style={styles.announcementsTitle}>
+                {copy.accueil.announcements.title}
+              </Text>
+              {model.announcements.items.map((entry, index) => (
+                <Text key={entry.id ?? index} style={styles.announcement}>
+                  <Text style={styles.announcementTitle}>{entry.title}</Text>
+                  {entry.description === null ? '' : ` ${entry.description}`}
+                </Text>
+              ))}
+              {model.announcements.kind === 'error' ? (
+                <StateError
+                  locale={locale}
+                  message={model.announcements.message}
+                  onRetry={() => void controller.load()}
+                />
+              ) : null}
+            </View>
+          ) : null}
 
           {model.state === 'loading' ? (
             <View style={styles.groups}>
@@ -196,8 +229,8 @@ export function HomeScreen() {
             model.groups.map((group) => (
               <View key={group.key} style={styles.group}>
                 <Text style={styles.groupTitle}>{group.title}</Text>
-                <View style={styles.items}>
-                  {group.items.map((item) => {
+                <View style={guide.sheet}>
+                  {group.items.map((item, index) => {
                     const built = isBuiltRoute(item.route)
                     return (
                       <Pressable
@@ -206,7 +239,11 @@ export function HomeScreen() {
                         accessibilityState={{ disabled: !built }}
                         disabled={!built}
                         onPress={() => open(item.route)}
-                        style={[styles.item, built ? null : styles.itemDisabled]}
+                        style={[
+                          styles.item,
+                          index > 0 && styles.itemRule,
+                          built ? null : styles.itemDisabled,
+                        ]}
                       >
                         <Text style={styles.itemLabel}>{item.label}</Text>
                       </Pressable>
@@ -216,108 +253,101 @@ export function HomeScreen() {
               </View>
             ))
           )}
-
-          {model.banner === null ? null : <Notice message={model.banner} />}
         </View>
       </ScrollView>
-    </SafeAreaView>
+    </View>
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles((colours) => ({
   safe: {
-    backgroundColor: colours.page,
+    backgroundColor: colours.ground,
     flex: 1,
   },
   content: {
-    paddingBottom: space.xxl,
+    paddingBottom: space.stack,
   },
   header: {
-    backgroundColor: colours.header,
-    borderBottomLeftRadius: 24,
-    borderBottomRightRadius: 24,
+    ...guideFieldCorners,
+    backgroundColor: colours.land,
     gap: space.sm,
     paddingBottom: space.xl,
     paddingHorizontal: space.lg,
     paddingTop: space.md,
   },
-  headerCrest: {
-    alignItems: 'center',
-    backgroundColor: colours.white,
-    borderRadius: 24,
-    height: 44,
-    justifyContent: 'center',
-    padding: 7,
-    width: 44,
-  },
-  headerCrestImage: {
-    height: '100%',
-    width: '100%',
+  sticker: {
+    height: 45,
+    width: 45,
   },
   headerYear: {
     alignSelf: 'stretch',
   },
   greeting: {
     ...type.body,
-    color: 'rgba(255, 255, 255, 0.85)',
+    color: colours.ink,
     marginTop: space.md,
   },
   name: {
     ...type.title,
-    color: colours.white,
+    color: colours.ink,
   },
   shortcuts: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: space.sm,
-    marginTop: space.md,
   },
   shortcut: {
-    backgroundColor: colours.white,
+    backgroundColor: colours.surface,
     borderRadius: radius.pill,
+    justifyContent: 'center',
+    minHeight: space.tap,
     paddingHorizontal: space.lg,
     paddingVertical: space.sm,
   },
   shortcutDisabled: {
-    opacity: 0.45,
+    backgroundColor: colours.disabled,
   },
   shortcutLabel: {
     ...type.small,
-    color: colours.green,
+    color: colours.ink,
     fontWeight: '800',
   },
   body: {
-    gap: space.lg,
+    gap: space.stackPhone,
     padding: space.lg,
   },
-  enrolment: {
-    backgroundColor: colours.white,
-    borderColor: colours.ring,
+  sheetHeading: {
+    gap: 2,
+    paddingHorizontal: space.xs,
+  },
+  enrollment: {
+    backgroundColor: colours.surface,
+    borderColor: colours.rule,
     borderRadius: radius.panel,
     borderWidth: 1,
     padding: space.lg,
   },
-  enrolmentLabel: {
+  enrollmentLabel: {
     ...type.small,
-    color: colours.muted,
+    color: colours.secondary,
   },
-  enrolmentValue: {
+  enrollmentValue: {
     ...type.subheading,
     color: colours.ink,
   },
   announcements: {
-    backgroundColor: colours.cream,
+    backgroundColor: colours.locator,
     borderRadius: radius.panel,
     gap: space.xs,
     padding: space.lg,
   },
   announcementsTitle: {
     ...type.label,
-    color: '#5c3412',
-    textTransform: 'uppercase',
+    color: colours['locator-ink'],
   },
   announcement: {
     ...type.body,
-    color: '#5c3412',
+    color: colours['locator-ink'],
   },
   announcementTitle: {
     fontWeight: '800',
@@ -326,25 +356,27 @@ const styles = StyleSheet.create({
     gap: space.sm,
   },
   groupTitle: {
-    ...type.heading,
-    color: colours.green,
-  },
-  items: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: space.sm,
+    ...type.label,
+    alignSelf: 'flex-start',
+    backgroundColor: colours.bar,
+    borderRadius: radius.capsule,
+    color: colours['on-bar'],
+    overflow: 'hidden',
+    paddingHorizontal: space.md,
+    paddingVertical: space.xs,
   },
   item: {
-    backgroundColor: colours.white,
-    borderColor: colours.ring,
-    borderRadius: radius.panel,
-    borderWidth: 1,
-    minWidth: '46%',
-    paddingHorizontal: space.lg,
-    paddingVertical: space.lg,
+    justifyContent: 'center',
+    minHeight: space.tap,
+    paddingHorizontal: space.xs,
+    paddingVertical: space.xs,
+  },
+  itemRule: {
+    borderColor: colours.rule,
+    borderTopWidth: 1,
   },
   itemDisabled: {
-    opacity: 0.5,
+    backgroundColor: colours.disabled,
   },
   itemLabel: {
     ...type.body,
@@ -354,4 +386,4 @@ const styles = StyleSheet.create({
   groups: {
     gap: space.sm,
   },
-})
+}))

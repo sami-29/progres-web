@@ -1,5 +1,6 @@
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs'
 import {
+  DefaultTheme,
   NavigationContainer,
   type NavigatorScreenParams,
   useNavigation,
@@ -9,6 +10,7 @@ import {
   type NativeStackNavigationProp,
 } from '@react-navigation/native-stack'
 import type { ProgresClient } from '@progres/client'
+import { guideColours } from '@progres/guide-map'
 import { createQueryClient } from '@progres/hooks'
 import { DEFAULT_LOCALE, direction, messages, type Locale } from '@progres/i18n'
 import { QueryClientProvider } from '@tanstack/react-query'
@@ -21,7 +23,8 @@ import {
   type ReactElement,
 } from 'react'
 import { ActivityIndicator, StyleSheet, View } from 'react-native'
-import { SafeAreaProvider } from 'react-native-safe-area-context'
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
+import { loadAsync as loadFonts } from 'expo-font'
 import { StatusBar } from 'expo-status-bar'
 import { AppServicesContext, NavigationContext, type AppServices } from './appContext'
 import { expoKeyValueStore } from './cache/expoSqliteStore'
@@ -30,6 +33,9 @@ import { savedCopyUpdatedAt } from './cache/savedCopy'
 import { createMobileYearSelection, logoutThenForgetYear } from './cache/yearSelection'
 import { createMobileClient } from './client'
 import { SavedCopyBanner } from './components/SavedCopyBanner'
+import { ScreenErrorBoundary } from './components/ScreenStates'
+import { GuideFontsAvailable } from './components/Text'
+import { guideFontAssets } from './guideFonts'
 import { createLanguageSwitch, createLocalePreference } from './i18n/locale'
 import { pluralRulesReady } from './i18n/pluralRules'
 import {
@@ -62,9 +68,10 @@ import { destinationGate } from './screens/cgu'
 import { SignInScreen } from './screens/SignInScreen'
 import { SituationScreen } from './screens/SituationScreen'
 import { TimetableScreen } from './screens/TimetableScreen'
+import { CapsuleTabBar } from './components/CapsuleTabBar'
 import { TransportScreen } from './screens/TransportScreen'
 import { expoSecureStorage } from './session/expoSecureStorage'
-import { colours } from './theme'
+import { guideFontFamily, useGuideMode } from './theme'
 
 export type TabParamList = Record<TabRoute, undefined>
 
@@ -105,6 +112,7 @@ const SCREENS: Record<
  */
 function Destinations({ locale }: { readonly locale: Locale }) {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>()
+  const insets = useSafeAreaInsets()
   const open = useCallback(
     (route: MobileRoute) => {
       if (!isBuiltRoute(route)) return
@@ -123,19 +131,42 @@ function Destinations({ locale }: { readonly locale: Locale }) {
   return (
     <NavigationContext.Provider value={{ open }}>
       <Tabs.Navigator
-        screenOptions={{
-          headerShown: false,
-          tabBarActiveTintColor: colours.green,
-        }}
-      >
-        {TAB_ROUTES.map((route) => (
-          <Tabs.Screen
-            key={route}
-            name={route}
-            component={TAB_SCREENS[route]}
-            options={{ title: tabTitle(route, locale) }}
+        screenOptions={{ headerShown: false }}
+        // The web's floating capsule bar, drawn the same way on the phone.
+        tabBar={({ state, descriptors, navigation: tabs }) => (
+          <CapsuleTabBar
+            tabs={state.routes.map((route) => ({
+              key: route.key,
+              name: route.name as TabRoute,
+              title: descriptors[route.key]?.options.title ?? route.name,
+            }))}
+            focused={state.index}
+            bottomInset={insets.bottom}
+            onPress={(index) => {
+              const route = state.routes[index]
+              if (route === undefined) return
+              const event = tabs.emit({ type: 'tabPress', target: route.key, canPreventDefault: true })
+              if (index !== state.index && !event.defaultPrevented) tabs.navigate(route.name)
+            }}
           />
-        ))}
+        )}
+      >
+        {TAB_ROUTES.map((route) => {
+          const TabScreen = TAB_SCREENS[route]
+          return (
+            <Tabs.Screen
+              key={route}
+              name={route}
+              options={{ title: tabTitle(route, locale) }}
+            >
+              {() => (
+                <ScreenErrorBoundary locale={locale}>
+                  <TabScreen />
+                </ScreenErrorBoundary>
+              )}
+            </Tabs.Screen>
+          )
+        })}
       </Tabs.Navigator>
     </NavigationContext.Provider>
   )
@@ -153,12 +184,39 @@ export function App() {
   const [status, setStatus] = useState<Status>('restoring')
   /** The plural polyfill must exist before the first formatted count is drawn. */
   const [pluralsReady, setPluralsReady] = useState(false)
+  const [fontStatus, setFontStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading')
+  const [localeReady, setLocaleReady] = useState(false)
   /** The live session's terms decision: the destinations stay unmounted until it is accepted. */
   const [termsAccepted, setTermsAccepted] = useState(false)
   const [, setCacheVersion] = useState(0)
   // The language is the whole app's: the switch in Profil changes these labels and the root
   // View's direction in the same tick, with no reload and no RN `forceRTL` restart.
   const [locale, setLocale] = useState<Locale>(DEFAULT_LOCALE)
+  const mode = useGuideMode()
+  const colours = guideColours[mode]
+  const fontsAvailable = fontStatus === 'ready'
+  const navigationTheme = useMemo(() => {
+    const script = locale === 'ar' ? 'arabic' : 'latin'
+    return {
+      dark: mode === 'dark',
+      colors: {
+        primary: colours.action,
+        background: colours.ground,
+        card: colours.surface,
+        text: colours.ink,
+        border: colours.rule,
+        notification: colours['error-ink'],
+      },
+      fonts: fontsAvailable
+        ? ({
+            regular: { fontFamily: guideFontFamily(script, 500), fontWeight: '500' },
+            medium: { fontFamily: guideFontFamily(script, 600), fontWeight: '600' },
+            bold: { fontFamily: guideFontFamily(script, 700), fontWeight: '700' },
+            heavy: { fontFamily: guideFontFamily(script, 800), fontWeight: '800' },
+          } as const)
+        : DefaultTheme.fonts,
+    }
+  }, [colours, fontsAvailable, locale, mode])
   const language = useMemo(
     () =>
       createLanguageSwitch({
@@ -187,7 +245,22 @@ export function App() {
   }, [])
 
   useEffect(() => {
-    void language.load()
+    let active = true
+    void loadFonts(guideFontAssets).then(
+      () => {
+        if (active) setFontStatus('ready')
+      },
+      () => {
+        if (active) setFontStatus('unavailable')
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    void language.load().then(() => setLocaleReady(true))
   }, [language])
 
   useEffect(() => {
@@ -261,12 +334,16 @@ export function App() {
   )
 
   const dir = direction(locale)
+  /** A screen that throws while it renders shows the error state with a retry, not a blank app. */
+  const guarded = (screen: ReactElement) => (
+    <ScreenErrorBoundary locale={locale}>{screen}</ScreenErrorBoundary>
+  )
 
-  if (status === 'restoring' || !pluralsReady) {
+  if (status === 'restoring' || !pluralsReady || !localeReady || fontStatus === 'loading') {
     return (
       <SafeAreaProvider>
-        <View style={styles.splash}>
-          <ActivityIndicator />
+        <View style={[styles.splash, { backgroundColor: colours.ground }]}>
+          <ActivityIndicator color={colours.ink} />
         </View>
       </SafeAreaProvider>
     )
@@ -275,9 +352,9 @@ export function App() {
   const gate = destinationGate(status, termsAccepted)
   const showDestinations = status === 'signedIn' || savedAt !== null
 
-  return (
+  const content = (
     <SafeAreaProvider>
-      <View style={[styles.root, { direction: dir }]}>
+      <View style={[styles.root, { backgroundColor: colours.ground, direction: dir }]}>
         <StatusBar style="auto" />
         {savedAt === null ? null : (
           <SavedCopyBanner updatedAt={savedAt} onSignIn={dismissSavedCopy} locale={locale} />
@@ -287,7 +364,7 @@ export function App() {
             {gate === 'gate' ? (
               <CguScreen client={client} locale={locale} onAccepted={acceptTerms} />
             ) : (
-              <NavigationContainer>
+              <NavigationContainer theme={navigationTheme} direction={dir}>
               <Stack.Navigator>
                 {showDestinations
                   ? [
@@ -301,9 +378,10 @@ export function App() {
                       <Stack.Screen
                         key={ENROLLMENTS_ROUTE}
                         name={ENROLLMENTS_ROUTE}
-                        component={EnrollmentsScreen}
                         options={{ title: messages[locale].enrollments.title }}
-                      />,
+                      >
+                        {() => guarded(<EnrollmentsScreen />)}
+                      </Stack.Screen>,
                       ...SCREEN_ROUTES.map((route) => {
                         const Screen = SCREENS[route]
                         return (
@@ -312,7 +390,7 @@ export function App() {
                             name={route}
                             options={{ title: screenTitle(route, locale) }}
                           >
-                            {() => <Screen client={client} locale={locale} />}
+                            {() => guarded(<Screen client={client} locale={locale} />)}
                           </Stack.Screen>
                         )
                       }),
@@ -321,44 +399,48 @@ export function App() {
                         name="timetable"
                         options={{ title: academicTitle('timetable', locale) }}
                       >
-                        {() => <TimetableScreen client={client} locale={locale} />}
+                        {() => guarded(<TimetableScreen client={client} locale={locale} />)}
                       </Stack.Screen>,
                       <Stack.Screen
                         key="examSchedule"
                         name="examSchedule"
                         options={{ title: academicTitle('examSchedule', locale) }}
                       >
-                        {() => <ExamScheduleScreen client={client} locale={locale} />}
+                        {() => guarded(<ExamScheduleScreen client={client} locale={locale} />)}
                       </Stack.Screen>,
                       <Stack.Screen
                         key="notes"
                         name="notes"
                         options={{ title: academicTitle('notes', locale) }}
                       >
-                        {({ navigation }) => (
-                          <NotesScreen
-                            client={client}
-                            locale={locale}
-                            onOpenModule={(moduleId) =>
-                              navigation.push('gradeDetail', { moduleId })
-                            }
-                          />
-                        )}
+                        {({ navigation }) =>
+                          guarded(
+                            <NotesScreen
+                              client={client}
+                              locale={locale}
+                              onOpenModule={(moduleId) =>
+                                navigation.push('gradeDetail', { moduleId })
+                              }
+                            />,
+                          )
+                        }
                       </Stack.Screen>,
                       <Stack.Screen
                         key="gradeDetail"
                         name="gradeDetail"
                         options={{ title: academicTitle('gradeDetail', locale) }}
                       >
-                        {({ navigation, route }) => (
-                          <GradeDetailScreen
-                            client={client}
-                            locale={locale}
-                            moduleId={route.params.moduleId}
-                            onFileAppeal={(moduleId) => navigation.push('appeal', { moduleId })}
-                            onBack={() => navigation.goBack()}
-                          />
-                        )}
+                        {({ navigation, route }) =>
+                          guarded(
+                            <GradeDetailScreen
+                              client={client}
+                              locale={locale}
+                              moduleId={route.params.moduleId}
+                              onFileAppeal={(moduleId) => navigation.push('appeal', { moduleId })}
+                              onBack={() => navigation.goBack()}
+                            />,
+                          )
+                        }
                       </Stack.Screen>,
                       <Stack.Screen
                         key="appeal"
@@ -368,14 +450,16 @@ export function App() {
                           presentation: 'modal',
                         }}
                       >
-                        {({ navigation, route }) => (
-                          <AppealScreen
-                            client={client}
-                            locale={locale}
-                            moduleId={route.params.moduleId}
-                            onBack={() => navigation.goBack()}
-                          />
-                        )}
+                        {({ navigation, route }) =>
+                          guarded(
+                            <AppealScreen
+                              client={client}
+                              locale={locale}
+                              moduleId={route.params.moduleId}
+                              onBack={() => navigation.goBack()}
+                            />,
+                          )
+                        }
                       </Stack.Screen>,
                     ]
                   : [
@@ -384,7 +468,7 @@ export function App() {
                         name={SIGN_IN_ROUTE}
                         options={{ headerShown: false }}
                       >
-                        {() => <SignInScreen client={client} onSignedIn={signIn} />}
+                        {() => <SignInScreen client={client} locale={locale} onSignedIn={signIn} />}
                       </Stack.Screen>,
                     ]}
               </Stack.Navigator>
@@ -395,11 +479,14 @@ export function App() {
       </View>
     </SafeAreaProvider>
   )
+
+  return (
+    <GuideFontsAvailable.Provider value={fontsAvailable}>{content}</GuideFontsAvailable.Provider>
+  )
 }
 
 const styles = StyleSheet.create({
   root: {
-    backgroundColor: colours.page,
     flex: 1,
   },
   splash: {

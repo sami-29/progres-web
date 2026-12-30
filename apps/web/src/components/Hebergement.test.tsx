@@ -4,8 +4,8 @@ import { LOCALES, interpolate, messages } from '@progres/i18n'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createWebQueryCache } from '../session/queryCache'
+import { forYear } from '@progres/hooks/selection'
 import {
-  forYear,
   Hebergement,
   HEBERGEMENT_STATES,
   type HebergementClient,
@@ -142,12 +142,12 @@ describe('Hébergement', () => {
     expect(listAccommodationRequests).toHaveBeenCalledTimes(2)
   })
 
-  it('gates a student with no enrolment and reads no accommodation', async () => {
+  it('gates a student with no enrollment and reads no accommodation', async () => {
     const client = fakeClient({ getEnrollments: vi.fn(async () => []) })
     renderHebergement({ client })
 
     await reached('gated')
-    expect(screen.getByText(interpolate(messages.fr.gates.noEnrolment, { year: CURRENT }))).toBeTruthy()
+    expect(screen.getByText(interpolate(messages.fr.gates.noEnrollment, { year: CURRENT }))).toBeTruthy()
     expect(client.listAccommodationRequests).not.toHaveBeenCalled()
   })
 
@@ -161,5 +161,46 @@ describe('Hébergement', () => {
       )
       cleanup()
     }
+  })
+})
+
+describe('Hébergement in the Guide Map', () => {
+  const main = () => screen.getByRole('main')
+  const field = () => main().querySelector('.hebergement-standing.guide-field-content.guide-display')
+
+  it('says on the field that the year has a record, and nothing MESRS did not answer', async () => {
+    renderHebergement()
+    await reached('ready')
+
+    expect(field()?.textContent).toBe(copy.onRecord)
+  })
+
+  it('claims no record when the list holds only another year', async () => {
+    renderHebergement({
+      client: fakeClient({
+        listAccommodationRequests: vi.fn(async () => [{ ...record, year: '2019-2020' }]),
+      }),
+    })
+    await reached('empty')
+
+    expect(field()).toBeNull()
+    expect(screen.getByText(copy.empty)).toBeTruthy()
+  })
+
+  it('lays each record on its own sheet of ruled rows', async () => {
+    renderHebergement()
+    await reached('ready')
+
+    expect(main().querySelectorAll('li.guide-sheet > dl.guide-ruled > div')).toHaveLength(4)
+  })
+
+  it('shows Cached through the shared Guide Map banner', async () => {
+    renderHebergement()
+    await reached('ready')
+    fireEvent(window, new Event('offline'))
+    await reached('cached')
+
+    expect(screen.getByRole('status').classList.contains('guide-cached')).toBe(true)
+    expect(field()).not.toBeNull()
   })
 })

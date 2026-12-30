@@ -31,8 +31,9 @@ export {
   indexedDbStore,
 } from './persistence'
 export type { KeyValueStore, QueryPersistence, QueryPersistenceOptions } from './persistence'
-export { bindSessionCache, CACHE_OWNER_KEY, createCacheIsolation } from './isolation'
+export { bindSessionCache, CACHE_OWNER_KEY, cacheOwner, createCacheIsolation } from './isolation'
 export type {
+  CacheOwner,
   CacheIsolation,
   CacheIsolationOptions,
   Platform,
@@ -42,11 +43,34 @@ export type {
 export {
   accommodationPayload,
   buildCardQrPayloads,
+  confirmedCards,
+  confirmedCardsOf,
+  hasSetramCard,
   inscriptionPayload,
+  readCardsCopy,
+  readTransportFacts,
+  refreshCards,
   transportPayload,
 } from './cards'
-export type { CardQrOptions, CardQrPayloads } from './cards'
-export { ccModuleKeys, passes, sameModule, subjectKey, withCcPeriod } from './grades'
+export type {
+  CardFacts,
+  CardQrOptions,
+  CardQrPayloads,
+  CardsClient,
+  CardsCopy,
+  ConfirmedCards,
+  TransportFacts,
+} from './cards'
+export { unitNature } from './releve'
+export {
+  MODULE_HUES,
+  moduleHue,
+  moduleKey,
+  passes,
+  sameModule,
+  subjectKey,
+} from './grades'
+export { findModuleGrades, joinModuleGrades, type ModuleGrades } from './moduleGrades'
 export { canWriteInState, resolveScreenState } from './state'
 export type {
   QueryStatus,

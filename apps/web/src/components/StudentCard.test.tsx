@@ -62,7 +62,7 @@ describe('the student card', () => {
       ]) {
         expect(text, `${locale} ${printed}`).toContain(printed)
       }
-      if (locale !== 'ar') expect(text).not.toContain(messages[locale].accueil.card.lastName)
+      if (locale !== 'ar') expect(text).not.toContain({ fr: 'Nom', en: 'Surname' }[locale])
       cleanup()
     }
   })
@@ -115,13 +115,13 @@ describe('the student card', () => {
     expect(crest.container.querySelector('[data-logo="crest"]')?.getAttribute('src')).toBe('/crest.png')
   })
 
-  it('draws the enrolment QR inside the card', () => {
+  it('draws the enrollment QR inside the card', () => {
     const { container } = renderCard()
 
     expect(container.querySelector('img[data-qr]')?.getAttribute('src')).toBe(QR)
   })
 
-  it('falls back when MESRS has no photo or the enrolment has no QR', () => {
+  it('falls back when MESRS has no photo or the enrollment has no QR', () => {
     const { container } = renderCard({ photo: null, qr: null })
 
     expect(container.querySelector('img[data-photo]')).toBeNull()

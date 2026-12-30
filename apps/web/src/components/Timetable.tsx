@@ -1,5 +1,5 @@
 import type { TimetableSession, SessionIdentity } from '@progres/client'
-import { formatDate, interpolate, type Locale } from '@progres/i18n'
+import { formatDate, formatWeekday, interpolate, type Locale } from '@progres/i18n'
 import { messages } from '../copy'
 import { resolveFreshnessTier, staleTimeFor } from '@progres/hooks/freshness'
 import type { YearSelectionStore } from '@progres/hooks/selection'
@@ -13,11 +13,13 @@ import { frameFor, SCREEN_CLASS } from './ScreenFrame'
 import { DataRegion } from './DataRegion'
 import { StateView } from './ScreenStates'
 import { YearBar, type YearBarEnrollment } from './YearBar'
+import { moduleSubject } from './moduleColour'
 import { fieldLabel, type YearContextClient } from './yearContext'
 import { readTimetable, type TimetableReader } from './scheduleQueries'
 import { useSchedule } from './useSchedule'
 import { TimetableDays, WEEK } from './TimetableDays'
-import { SessionLine, byStartTime, campusClock, sessionStatuses } from './timetableRows'
+import { byStartTime, campusClock, sessionStatuses, weekLead } from '@progres/hooks/schedule'
+import { SessionLine } from './timetableRows'
 
 /** The state contract's set for Emploi du temps (ADR 0006); Saved copy is mobile only. */
 export const TIMETABLE_STATES = [
@@ -63,7 +65,7 @@ const inWeekOrder = (sessions: readonly TimetableSession[]): TimetableSession[] 
 
 /**
  * Emploi du temps: the week by day, opening on today, or as one list, both read from the
- * selected enrolment. A past year reads like any other; it just never refetches.
+ * selected enrollment. A past year reads like any other; it just never refetches.
  */
 export function Timetable(props: TimetableProps) {
   const frame = frameFor('timetable', 'list', messages[props.locale].timetable.title)
@@ -102,7 +104,7 @@ function TimetableBody(props: TimetableProps & { readonly boot: Boot<TimetableCl
     ),
     platform: 'web',
     gate:
-      scope !== null && scope.enrollments.length === 0 ? { reason: 'no-enrolment' } : null,
+      scope !== null && scope.enrollments.length === 0 ? { reason: 'no-enrollment' } : null,
   })
 
   const data =
@@ -111,11 +113,15 @@ function TimetableBody(props: TimetableProps & { readonly boot: Boot<TimetableCl
       : null
   const sessions = data ?? []
   const withContent = sessions.length > 0
-  // A past year's week is not running, so nothing in it is now or next.
   const running =
     scope !== null &&
     (scope.currentYearCode === null || scope.selected?.yearCode === scope.currentYearCode)
+  const today = campusClock(at).day
   const statuses = sessionStatuses(running ? sessions : [], at)
+  const field = weekLead(sessions, statuses, at)
+  const lead = field?.session
+  const leadStatus = field?.status ?? 'next'
+  const subject = lead === undefined ? null : moduleSubject(lead.module, props.locale)
 
   const cause =
     resolved.kind !== 'error' ? null : online ? self.errorDetail : self.offlineDetail
@@ -154,7 +160,7 @@ function TimetableBody(props: TimetableProps & { readonly boot: Boot<TimetableCl
     >
       <h1>{self.title}</h1>
 
-      {scope !== null && (
+      {scope !== null ? (
         <YearBar
           locale={props.locale}
           uuid={scope.uuid}
@@ -164,14 +170,25 @@ function TimetableBody(props: TimetableProps & { readonly boot: Boot<TimetableCl
           onSelect={choose}
           enrollmentsHref={href(props.locale, 'enrollments')}
         />
-      )}
+      ) : resolved.kind === 'loading' ? (
+        <span class="screen-skeleton-bar" aria-hidden="true" />
+      ) : null}
 
-      {banner !== null && <p role="status">{banner}</p>}
+      {banner !== null && (
+        <p class="guide-cached" role="status">
+          {banner}
+        </p>
+      )}
 
       <DataRegion
         locale={props.locale}
         busy={resolved.kind === 'loading'}
-        placeholder={<StateView kind="loading" rows={WEEK.length} />}
+        placeholder={
+          <>
+            <div class="guide-skeleton-field" aria-hidden="true" />
+            <StateView kind="loading" rows={WEEK.length} />
+          </>
+        }
       >
         {cause !== null && (
           <StateView
@@ -186,6 +203,36 @@ function TimetableBody(props: TimetableProps & { readonly boot: Boot<TimetableCl
 
         {withContent && (
           <>
+            {running && (
+              <div class="timetable-lead guide-field-content">
+                <p class="guide-display">
+                  {lead === undefined ? self.weekFinished : (subject ?? self[leadStatus])}
+                </p>
+                {lead !== undefined && (
+                  <p class="timetable-lead-meta">
+                    {subject !== null && (
+                      <span class="guide-capsule" data-tone="neutral">
+                        {self[leadStatus]}
+                      </span>
+                    )}
+                    {lead.day !== null && lead.day !== today && (
+                      <span class="timetable-lead-day">
+                        {formatWeekday(props.locale, lead.day)}
+                      </span>
+                    )}
+                    <bdi dir="ltr">
+                      {lead.startsAt}
+                      {lead.endsAt === null ? '' : `–${lead.endsAt}`}
+                    </bdi>
+                    {lead.room !== null && (
+                      <bdi class="guide-capsule" data-tone="room">
+                        {lead.room}
+                      </bdi>
+                    )}
+                  </p>
+                )}
+              </div>
+            )}
             <div class="toolbar">
               <div role="group" aria-label={self.title}>
                 <button
@@ -217,13 +264,13 @@ function TimetableBody(props: TimetableProps & { readonly boot: Boot<TimetableCl
               <TimetableDays
                 locale={props.locale}
                 sessions={sessions}
-                today={campusClock(at).day}
+                today={today}
                 statuses={statuses}
                 picked={picked}
                 onPick={setPicked}
               />
             ) : (
-              <ol data-view="list">
+              <ol class="guide-sheet guide-ruled guide-session-list" data-view="list">
                 {inWeekOrder(sessions).map((session, index) => (
                   <SessionLine
                     key={`list-${session.id ?? index}`}
@@ -231,6 +278,7 @@ function TimetableBody(props: TimetableProps & { readonly boot: Boot<TimetableCl
                     session={session}
                     noDay={self.dayUnknown}
                     status={statuses.get(session)}
+                    roomLabel={copy.accueil.schedule.room}
                   />
                 ))}
               </ol>

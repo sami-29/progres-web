@@ -19,6 +19,8 @@ export interface ProfileClient {
   /** A `data:` URL, or `null` when MESRS has no photo on file. */
   getStudentPhoto(uuid: StudentUuid): Promise<string | null>
   getEnrollments(uuid: StudentUuid): Promise<Enrollment[]>
+  /** Whether the account has two-factor on, by its sign-in name; Profil only reports it. */
+  getMfaStatus?(username: string): Promise<boolean>
 }
 
 export interface ProfileLabels {
@@ -49,7 +51,12 @@ export type ProfileModel = {
   readonly labels: ProfileLabels
   readonly languages: readonly { readonly value: Locale; readonly label: string }[]
   /** The entry point only: #46 builds the screen and is blocked on a live capture. */
-  readonly twoFactor: { readonly label: string; readonly available: boolean }
+  readonly twoFactor: {
+    readonly label: string
+    readonly available: boolean
+    /** "Activée" or "Désactivée", as the web says it; `null` while MESRS has not answered. */
+    readonly status: string | null
+  }
   readonly confirming: boolean
   readonly signingOut: boolean
   readonly canSignOut: boolean
@@ -62,6 +69,8 @@ export interface ProfileDeps {
   /** Absent in a Saved copy: the cache answers, the client is never asked. */
   readonly client?: ProfileClient
   readonly uuid: StudentUuid | null
+  /** The sign-in name the two-factor read asks about; `null` in a Saved copy. */
+  readonly username?: string | null
   readonly session: SessionState
   readonly queryClient: MobileQueryClient
   readonly language: LanguageSwitch
@@ -107,6 +116,7 @@ export function createProfileController(deps: ProfileDeps): ProfileController {
   let phase: ScreenQueryResult<Student> = { status: 'pending' }
   let photo: string | null = null
   let establishment: string | null = null
+  let twoFactorOn: boolean | null = null
   let confirming = false
   let signingOut = false
   let disposed = false
@@ -190,7 +200,11 @@ export function createProfileController(deps: ProfileDeps): ProfileController {
         signingOut: self.signingOut,
       },
       languages: LOCALES.map((value) => ({ value, label: copy.languages[value] })),
-      twoFactor: { label: self.twoFactor, available: deps.twoFactorAvailable === true },
+      twoFactor: {
+        label: self.twoFactor,
+        available: deps.twoFactorAvailable === true,
+        status: twoFactorOn === null ? null : twoFactorOn ? self.twoFactorOn : self.twoFactorOff,
+      },
       confirming,
       signingOut,
       canSignOut: deps.session === 'live',
@@ -226,7 +240,9 @@ export function createProfileController(deps: ProfileDeps): ProfileController {
         ? { status: 'pending' }
         : { status: 'pending', data: phase.data, dataUpdatedAt: phase.dataUpdatedAt }
 
-    const [studentRead, photoRead, enrollmentsRead] = await Promise.all([
+    const username = deps.username ?? null
+    const client = deps.client
+    const [studentRead, photoRead, enrollmentsRead, twoFactor] = await Promise.all([
       readThroughCache<Student>({
         queryClient: deps.queryClient,
         key: current.profile(),
@@ -257,12 +273,17 @@ export function createProfileController(deps: ProfileDeps): ProfileController {
         },
         staleTime,
       }),
+      // A live read only, as on the web: a failed answer leaves the status unsaid, not wrong.
+      username === null || client?.getMfaStatus === undefined
+        ? Promise.resolve(null)
+        : client.getMfaStatus(username).catch(() => null),
     ])
 
     phase = studentRead
     photo = photoRead.data ?? null
     const enrollments = Array.isArray(enrollmentsRead.data) ? enrollmentsRead.data : []
     establishment = newestEstablishment(enrollments, deps.language.state().locale)
+    twoFactorOn = twoFactor
     emit()
     return model()
   }

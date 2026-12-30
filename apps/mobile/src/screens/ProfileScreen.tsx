@@ -1,11 +1,13 @@
 import { LOCALES, messages } from '@progres/i18n'
 import { useEffect, useMemo, useState } from 'react'
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { Image, Pressable, View } from 'react-native'
+import { StateError } from '../components/ScreenStates'
+import { Text } from '../components/Text'
 import { useAppServices } from '../appContext'
+import { GuideField, GuidePage, useGuideFrameStyles } from '../components/GuideFrame'
 import { Notice, SkeletonBlock } from '../components/notices'
 import { createProfileController, type ProfileModel } from '../screens/profile'
-import { colours, radius, space, type } from '../theme'
+import { radius, space, themedStyles, type } from '../theme'
 
 /**
  * Profil: identity, photo or initials, establishment, the language switch and the two-factor
@@ -13,22 +15,27 @@ import { colours, radius, space, type } from '../theme'
  * only that also wipes the Saved copy (#48).
  */
 export function ProfileScreen() {
+  const styles = useStyles()
+  const guide = useGuideFrameStyles()
   const app = useAppServices()
   const locale = app.language.state().locale
   const session = app.status === 'saved' ? 'saved' : 'live'
-  const uuid = app.client.session()?.uuid ?? null
+  const identity = app.client.session()
+  const uuid = identity?.uuid ?? null
+  const username = identity?.userName ?? identity?.matricule ?? null
 
   const controller = useMemo(
     () =>
       createProfileController({
         client: app.client,
         uuid,
+        username,
         session,
         queryClient: app.queryClient,
         language: app.language,
         signOut: () => app.shell.logout(),
       }),
-    [app.client, app.queryClient, app.language, app.shell, uuid, session],
+    [app.client, app.queryClient, app.language, app.shell, uuid, username, session],
   )
   const [model, setModel] = useState<ProfileModel>(() => controller.model())
 
@@ -43,104 +50,113 @@ export function ProfileScreen() {
   }, [controller])
 
   const copy = messages[locale]
+  // A failed read with nothing held shows the cause alone, never an identity MESRS did not send.
+  const identified = model.state !== 'loading' && !(model.state === 'error' && model.name === null)
 
   return (
-    <SafeAreaView edges={['top']} style={styles.safe}>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <Text style={styles.title}>{model.title}</Text>
-
+    <GuidePage locale={locale} edges={['top']}>
+      <Text style={guide.hiddenTitle}>{model.title}</Text>
+      <GuideField locale={locale}>
         {model.state === 'loading' ? (
-          <View style={styles.card}>
+          <>
             <SkeletonBlock height={72} width={72} />
-            <SkeletonBlock height={22} width="60%" />
-            <SkeletonBlock height={16} width="40%" />
-          </View>
+            <SkeletonBlock height={44} width="70%" />
+          </>
         ) : null}
 
+        {identified ? (
+          <View style={styles.identity} accessibilityLabel={model.name ?? model.labels.noName}>
+            {model.photo === null ? (
+              model.showInitials ? (
+                <View style={[styles.avatar, styles.avatarInitials]} accessibilityRole="image">
+                  <Text style={styles.initials}>{model.initials}</Text>
+                </View>
+              ) : (
+                <View style={styles.avatar} />
+              )
+            ) : (
+              <Image
+                source={{ uri: model.photo }}
+                style={styles.avatar}
+                resizeMode="cover"
+                accessibilityLabel={model.name ?? model.title}
+              />
+            )}
+            <Text style={guide.display}>{model.name ?? model.labels.noName}</Text>
+            {model.showInitials ? <Text style={guide.fieldText}>{model.labels.noPhoto}</Text> : null}
+          </View>
+        ) : null}
+      </GuideField>
+
+      <View style={guide.content}>
         {model.error === null ? null : (
-          <Notice
-            message={model.error}
-            action={model.retry}
-            onAction={() => void controller.load()}
-            tone="error"
-          />
+          <StateError locale={locale} message={model.error} onRetry={() => void controller.load()} />
         )}
 
         {model.banner === null ? null : <Notice message={model.banner} />}
 
-        {model.state === 'loading' ? null : (
-          <View style={styles.card} accessibilityLabel={model.name ?? model.labels.noName}>
-            <View style={styles.identityRow}>
-              {model.photo === null ? (
-                model.showInitials ? (
-                  <View style={[styles.avatar, styles.avatarInitials]} accessibilityRole="image">
-                    <Text style={styles.initials}>{model.initials}</Text>
-                  </View>
-                ) : (
-                  <View style={styles.avatar} />
-                )
-              ) : (
-                <Image
-                  source={{ uri: model.photo }}
-                  style={styles.avatar}
-                  resizeMode="cover"
-                  accessibilityLabel={model.name ?? model.title}
-                />
-              )}
-              <View style={styles.identity}>
-                <Text style={styles.name}>{model.name ?? model.labels.noName}</Text>
-                <Text style={styles.label}>{model.labels.establishment}</Text>
-                <Text style={styles.value}>{model.establishment ?? model.labels.noEstablishment}</Text>
-              </View>
-            </View>
-            {model.showInitials ? <Text style={styles.note}>{model.labels.noPhoto}</Text> : null}
+        {identified ? (
+          <View style={[guide.sheet, styles.fact]}>
+            <Text style={guide.muted}>{model.labels.establishment}</Text>
+            <Text style={styles.value}>{model.establishment ?? model.labels.noEstablishment}</Text>
           </View>
-        )}
+        ) : null}
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: !model.twoFactor.available }}
-          disabled={!model.twoFactor.available}
-          style={[styles.row, model.twoFactor.available ? null : styles.rowDisabled]}
-        >
-          <Text style={styles.rowLabel}>{model.twoFactor.label}</Text>
-        </Pressable>
-
-        <View style={styles.card}>
-          <Text style={styles.label}>{model.labels.language}</Text>
-          <View style={styles.languages} accessibilityRole="radiogroup">
-            {LOCALES.map((value) => {
-              const active = model.locale === value
-              return (
-                <Pressable
-                  key={value}
-                  accessibilityRole="radio"
-                  accessibilityState={{ checked: active }}
-                  onPress={() => controller.changeLanguage(value)}
-                  style={[styles.language, active ? styles.languageActive : null]}
-                >
-                  <Text style={[styles.languageLabel, active ? styles.languageLabelActive : null]}>
-                    {model.languages.find((entry) => entry.value === value)?.label ??
-                      copy.languages[value]}
-                  </Text>
-                </Pressable>
-              )
-            })}
+        <View style={[guide.sheet, styles.settings]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !model.twoFactor.available }}
+            disabled={!model.twoFactor.available}
+            style={styles.row}
+          >
+            <Text style={[styles.value, model.twoFactor.available ? null : styles.unavailable]}>
+              {model.twoFactor.label}
+            </Text>
+            {model.twoFactor.status === null ? null : (
+              <Text style={guide.muted} testID="profile:two-factor">
+                {model.twoFactor.status}
+              </Text>
+            )}
+          </Pressable>
+          <View style={guide.rule} />
+          <View style={styles.fact}>
+            <Text style={guide.muted}>{model.labels.language}</Text>
+            <View style={styles.languages} accessibilityRole="radiogroup">
+              {LOCALES.map((value) => {
+                const active = model.locale === value
+                return (
+                  <Pressable
+                    key={value}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: active }}
+                    onPress={() => controller.changeLanguage(value)}
+                    style={[styles.language, active ? styles.languageActive : null]}
+                  >
+                    <Text style={[styles.languageLabel, active ? styles.languageLabelActive : null]}>
+                      {model.languages.find((entry) => entry.value === value)?.label ??
+                        copy.languages[value]}
+                    </Text>
+                  </Pressable>
+                )
+              })}
+            </View>
           </View>
         </View>
 
         {model.canSignOut ? (
           model.confirming ? (
-            <View style={styles.confirm} accessibilityRole="alert">
+            <View style={[guide.sheet, styles.confirm]} accessibilityRole="alert">
               <Text style={styles.confirmQuestion}>{model.labels.signOutQuestion}</Text>
-              <Text style={styles.note}>{model.labels.signOutDetail}</Text>
+              <Text style={guide.muted}>{model.labels.signOutDetail}</Text>
               <Pressable
                 accessibilityRole="button"
                 disabled={model.signingOut}
                 onPress={() => void controller.confirmSignOut()}
-                style={[styles.signOut, model.signingOut ? styles.rowDisabled : null]}
+                style={[styles.signOut, model.signingOut ? styles.disabled : null]}
               >
-                <Text style={styles.signOutLabel}>{model.labels.signOut}</Text>
+                <Text style={[styles.signOutLabel, model.signingOut ? styles.unavailable : null]}>
+                  {model.labels.signOut}
+                </Text>
               </Pressable>
               <Pressable
                 accessibilityRole="button"
@@ -148,9 +164,9 @@ export function ProfileScreen() {
                 onPress={() => controller.cancelSignOut()}
                 style={styles.cancel}
               >
-                <Text style={styles.cancelLabel}>{model.labels.cancel}</Text>
+                <Text style={styles.value}>{model.labels.cancel}</Text>
               </Pressable>
-              {model.signingOut ? <Text style={styles.note}>{model.labels.signingOut}</Text> : null}
+              {model.signingOut ? <Text style={guide.muted}>{model.labels.signingOut}</Text> : null}
             </View>
           ) : (
             <Pressable
@@ -162,149 +178,99 @@ export function ProfileScreen() {
             </Pressable>
           )
         ) : null}
-      </ScrollView>
-    </SafeAreaView>
+      </View>
+    </GuidePage>
   )
 }
 
-const styles = StyleSheet.create({
-  safe: {
-    backgroundColor: colours.page,
-    flex: 1,
-  },
-  content: {
-    gap: space.lg,
-    padding: space.lg,
-    paddingBottom: space.xxl,
-  },
-  title: {
-    ...type.title,
-    color: colours.green,
-  },
-  card: {
-    backgroundColor: colours.white,
-    borderColor: colours.ring,
-    borderRadius: radius.panel,
-    borderWidth: 1,
+const useStyles = themedStyles((colours) => ({
+  identity: {
+    alignItems: 'flex-start',
     gap: space.sm,
-    padding: space.lg,
-  },
-  identityRow: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    gap: space.lg,
   },
   avatar: {
-    backgroundColor: '#e7e5e4',
+    backgroundColor: colours.surface,
     borderRadius: 36,
     height: 72,
     width: 72,
   },
   avatarInitials: {
     alignItems: 'center',
-    backgroundColor: colours.green,
     justifyContent: 'center',
   },
   initials: {
-    color: colours.white,
-    fontSize: 24,
-    fontWeight: '800',
-  },
-  identity: {
-    flexShrink: 1,
-    gap: 2,
-  },
-  name: {
     ...type.heading,
     color: colours.ink,
+    fontSize: 24,
   },
-  label: {
-    ...type.label,
-    color: colours.muted,
-    textTransform: 'uppercase',
+  fact: {
+    gap: space.xs,
+    padding: space.sm,
   },
   value: {
     ...type.body,
     color: colours.ink,
-    fontWeight: '700',
+    fontWeight: '800',
   },
-  note: {
-    ...type.small,
-    color: colours.muted,
+  settings: {
+    gap: space.xs,
   },
   row: {
-    backgroundColor: colours.white,
-    borderColor: colours.ring,
-    borderRadius: radius.panel,
-    borderWidth: 1,
-    minHeight: 52,
     justifyContent: 'center',
-    paddingHorizontal: space.lg,
+    minHeight: 52,
+    paddingHorizontal: space.sm,
   },
-  rowDisabled: {
-    opacity: 0.5,
-  },
-  rowLabel: {
-    ...type.body,
-    color: colours.ink,
-    fontWeight: '700',
+  unavailable: {
+    color: colours.secondary,
   },
   languages: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: space.sm,
+    gap: space.xs,
   },
   language: {
-    borderColor: colours.ring,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
+    backgroundColor: colours.ground,
+    borderRadius: radius.capsule,
+    justifyContent: 'center',
+    minHeight: space.tap,
+    paddingHorizontal: space.md,
   },
   languageActive: {
-    backgroundColor: colours.green,
-    borderColor: colours.green,
+    backgroundColor: colours.action,
   },
   languageLabel: {
-    ...type.small,
-    color: colours.green,
-    fontWeight: '700',
+    ...type.control,
+    color: colours.ink,
   },
   languageLabelActive: {
-    color: colours.white,
+    color: colours['on-action'],
   },
   signOut: {
     alignItems: 'center',
-    backgroundColor: colours.alert,
-    borderRadius: radius.control,
+    backgroundColor: colours.action,
+    borderRadius: radius.capsule,
     justifyContent: 'center',
     minHeight: 48,
     paddingHorizontal: space.lg,
   },
   signOutLabel: {
-    ...type.body,
-    color: colours.white,
-    fontWeight: '800',
+    ...type.control,
+    color: colours['on-action'],
+  },
+  disabled: {
+    backgroundColor: colours.disabled,
   },
   cancel: {
     alignItems: 'center',
-    minHeight: 44,
     justifyContent: 'center',
-  },
-  cancelLabel: {
-    ...type.body,
-    color: colours.muted,
-    fontWeight: '700',
+    minHeight: space.tap,
   },
   confirm: {
-    borderColor: 'rgba(200, 16, 46, 0.4)',
-    borderRadius: radius.panel,
-    borderWidth: 1,
     gap: space.sm,
-    padding: space.lg,
+    padding: space.md,
   },
   confirmQuestion: {
     ...type.heading,
     color: colours.ink,
   },
-})
+}))
